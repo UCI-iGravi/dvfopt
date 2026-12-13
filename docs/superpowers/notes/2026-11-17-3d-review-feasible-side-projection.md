@@ -121,7 +121,8 @@ is "State 2026-12-04 04:37".**
     level): 2.05 s at 6 threads where the current kernel takes 3.29 s, 1.68 s at 8, 1.41 s
     at 12, 1.34 s at 24 (the current kernel: 2.95, 2.99, 3.42 s); choosing the bands costs
     0.05 s more; the same matrix and gradient bit for bit at 6, 8, 12, 16 and 24 threads,
-    and on the 20-voxel crop `sub20` as well.
+    and on the 20-voxel crop `sub20` as well. A second quiet run (13:00): 2.04 to 2.27 s
+    against 3.10 to 3.42 s at 6 threads, 1.65 s against 2.76 s at 12.
     (2) the step-length bookkeeping by cell, not by condition. The 35 conditions of a cell
     have the same 8 corners, and the loop keeps a table of 8 vertex ids for each of the
     16.08 million touched conditions, unions them one condition at a time and gathers
@@ -132,7 +133,8 @@ is "State 2026-12-04 04:37".**
     the vertex table, the gathers and masks of the trials) are about 0.85 s of the step by
     the clock; not prototyped.
     (3) the linear solve: the matrix product with its rows on the threads (0.0355 s ->
-    0.0193 s at 6 threads, the same bits; it helps a solve that runs alone, and nothing
+    0.0193 s at 6 threads at 12:18; 0.021 to 0.030 s -> 0.012 to 0.015 s at 13:00; the
+    same bits; it helps a solve that runs alone, and nothing
     beside three others, as measured before) and the packing of the matrix and the
     components as one compiled pass (0.40 to 0.67 s a step today; not prototyped).
     (4) two small NumPy passes compiled (the logarithms of the two barrier weights, the
@@ -156,10 +158,20 @@ is "State 2026-12-04 04:37".**
     thread's work), 8 threads 2.1 times, 24 threads 3.2 times (7.6 times one thread's
     work in all). The fast cores ran at up to 5.0 GHz with one or two busy threads and at
     3.7 to 3.9 GHz with 24 (a quarter slower), the slow cores at 3.1 to 3.6 GHz. The rest
-    of the loss is presumably where the threads run (a slow core, or two threads on one
-    fast core): a round of equal chunks ends with its slowest thread. A test that keeps
-    the solver's threads on the fast cores (a process affinity, nothing set in the system)
-    is queued for a quiet moment and will say. Memory: one thread moves 14.3 GB a second,
+    of the loss is where the threads run: a round of equal chunks ends with its slowest
+    thread, and under the default Windows keeps moving the threads over the slow cores too
+    (the list of busy CPUs shows it). Kept on the fast cores, one thread a core (a process
+    affinity of the bench's own process; nothing set in the system; 12:57), a round of 6
+    threads takes 1.03 s where the default takes 1.50 s, and 8 threads 1.16 s (1.68 s);
+    what is left is the processor's own limit (the fast cores at 4.2 GHz with 6 to 8 of
+    them busy). THE SOLVER'S OWN KERNELS GAIN FAR LESS FROM IT (13:00, the last-level step,
+    the same bits in every run): today's matrix build at 6 threads 3.06 s on the fast cores
+    against 3.10 to 3.42 s with the default, the band prototype 1.93 s against 2.04 to
+    2.27 s (at 8 threads 1.62 s against 1.99 s); the matrix product and the sweeps do not
+    care (memory). So an affinity is worth 5 to 15 % of the threaded part of a lone solve
+    at most, a few per cent of a step; the whole-step clocks under it were still waiting
+    for a quiet machine when this was written (the comparison run with the default: 9.06 s
+    a step at 13:02). Memory: one thread moves 14.3 GB a second,
     6 threads 20.4, 12 threads 23.2, 24 threads 21.0. One thread alone takes two thirds of
     what the machine has; that agrees with the earlier finding that a step beside three
     other solves costs twice what it costs alone because of memory, and the memory kit's
