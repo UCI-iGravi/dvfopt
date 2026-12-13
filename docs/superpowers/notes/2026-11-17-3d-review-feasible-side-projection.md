@@ -122,27 +122,34 @@ is "State 2026-12-04 04:37".**
     at 12, 1.34 s at 24 (the current kernel: 2.95, 2.99, 3.42 s); choosing the bands costs
     0.05 s more; the same matrix and gradient bit for bit at 6, 8, 12, 16 and 24 threads,
     and on the 20-voxel crop `sub20` as well. A second quiet run (13:00): 2.04 to 2.27 s
-    against 3.10 to 3.42 s at 6 threads, 1.65 s against 2.76 s at 12.
+    against 3.10 to 3.42 s at 6 threads, 1.65 s against 2.76 s at 12. The first level
+    (13:41, quiet; 1.83 million active conditions, 453,917 free vertices): 1.02 s against
+    2.06 s at 6 threads, 0.74 s against 1.60 s at 12, 0.63 s against 1.75 s at 24, the
+    same bits.
     (2) the step-length bookkeeping by cell, not by condition. The 35 conditions of a cell
     have the same 8 corners, and the loop keeps a table of 8 vertex ids for each of the
     16.08 million touched conditions, unions them one condition at a time and gathers
     index arrays of that length several times a step. The regions from the cells: 0.65 s
-    -> 0.07 s in the prototype's own timing (0.51 s a step by the quiet clock), the same
+    -> 0.07 s in the prototype's first timing and 0.474 s -> 0.060 s on a quiet machine
+    (14:12; 0.51 s a step by the quiet clock), the same
     labels (all moving corners of a cell are one component, since the
     centre coefficient uses all 8 corners). The other passes of that kind (the touched set,
     the vertex table, the gathers and masks of the trials) are about 0.85 s of the step by
     the clock; not prototyped.
     (3) the linear solve: the matrix product with its rows on the threads (0.0355 s ->
-    0.0193 s at 6 threads at 12:18; 0.021 to 0.030 s -> 0.012 to 0.015 s at 13:00; the
+    0.0193 s at 6 threads at 12:18; 0.021 to 0.030 s -> 0.012 to 0.015 s at 13:00;
+    0.0213 s -> 0.0149 s at 14:10 on the quietest machine of the day, so count on a third
+    off the products and not a half; the
     same bits; it helps a solve that runs alone, and nothing
     beside three others, as measured before) and the packing of the matrix and the
     components as one compiled pass (0.40 to 0.67 s a step today; not prototyped).
     (4) two small NumPy passes compiled (the logarithms of the two barrier weights, the
     filter of the active set): 0.25 s a step today, about 0.15 s of it to gain; not
     prototyped.
-    Together about 30 % of a hard step at both levels (2.6 to 2.8 s of 8.5 to 8.75 s: the
-    build 1.3 s, the bookkeeping about 0.85 s, the solve about 0.55 s, the small passes
-    0.15 s at the last level), a little over half of it measured and the rest read off the
+    Together about 30 % of a hard step at both levels (2.5 to 2.8 s of 8.5 to 9 s: at the
+    last level the build 1.0 to 1.3 s, the bookkeeping about 0.85 s, the solve about
+    0.45 s, the small passes 0.15 s; at the first level the build 1.0 s and the solve
+    about 0.75 s), a little over half of it measured and the rest read off the
     clock; for a whole brain under `'all'` that is roughly 25 to 30 % less time, an
     estimate (1 h 55 min would become about 1 h 25 min). The Gauss-Seidel sweeps (0.9 to
     1.5 s a step) and the curvature arithmetic stay: the sweeps are bound by memory and
@@ -168,10 +175,14 @@ is "State 2026-12-04 04:37".**
     the same bits in every run): today's matrix build at 6 threads 3.06 s on the fast cores
     against 3.10 to 3.42 s with the default, the band prototype 1.93 s against 2.04 to
     2.27 s (at 8 threads 1.62 s against 1.99 s); the matrix product and the sweeps do not
-    care (memory). So an affinity is worth 5 to 15 % of the threaded part of a lone solve
-    at most, a few per cent of a step; the whole-step clocks under it were still waiting
-    for a quiet machine when this was written (the comparison run with the default: 9.06 s
-    a step at 13:02). Memory: one thread moves 14.3 GB a second,
+    care (memory). Whole steps under that affinity (13:24 to 13:33, one run each, today's
+    code): the last level 8.47 s a step at 6 threads against 8.75 s (12:10) and 9.06 s
+    (13:02) with the default, and 8.82 s at 8 threads; the first level 9.51 s against
+    8.52 s (no gain: its linear solve ran slower in that run). Under the affinity the
+    near-wall completion takes 0.43 s a step in place of 0.06 s (not looked into; it calls
+    the linear-algebra library, whose threads are then probably too many for 8 CPUs). SO
+    THE AFFINITY IS CLOSED: a few per cent of a lone step at best, and not free.
+    Memory: one thread moves 14.3 GB a second,
     6 threads 20.4, 12 threads 23.2, 24 threads 21.0. One thread alone takes two thirds of
     what the machine has; that agrees with the earlier finding that a step beside three
     other solves costs twice what it costs alone because of memory, and the memory kit's
@@ -187,7 +198,12 @@ is "State 2026-12-04 04:37".**
     differ in every step, 99.6 to 99.97 % kept), so reusing the hierarchy's index structure
     gives nothing in the hard steps. Fresh memory costs 0.08 to 0.15 s a GB more than a kept
     buffer here, so keeping the buffers is 3 to 5 % at most. A forward sweep from zero that
-    stops at the diagonal is slower (0.040 s against 0.027 s). The order of the solves is
+    stops at the diagonal gains nothing to speak of (0.019 s against 0.021 s on a quiet
+    machine, the same bits; slower in a first, disturbed timing). A scatter on the threads
+    by row ownership, the first prototype of change (1), is 0.2 to 0.3 s better than today
+    at 6 threads at best (2.65 s against 2.88 s); the band build replaces it. The serial
+    scatter of today's kernel costs 0.66 s at 6 threads and 1.61 s at 12, where the
+    curvature part alone takes 2.23 s and 1.21 s. The order of the solves is
     as good as an order can be under the cost of company; starting a level's first hard
     solve beside the level before's last one (they do not read each other) would take 5 to
     10 % off a volume and costs the driver its state after each level: not recommended, as
