@@ -86,7 +86,107 @@ over-engineered; satisfies the constraints (0 folds); reasonable time; ideally c
 everything after it in this section is the dated history, and the newest dated paragraph
 is "State 2026-12-04 04:37".**
 
-- **NEWEST (2026-12-13 04:55): the speed build for `conditions='all'` is built,
+- **NEWEST (2026-12-13 12:55): a second look for speed under `conditions='all'` that
+  gives the same results (the user, after the publication: "Then investigate if there are
+  any other ways to speed up and optimize the runtime without sacrificing fidelity").
+  NOTHING IS BUILT: this is a survey with clocks and throwaway prototypes, and what is
+  built is the user's decision.** The code under the clock is 1e01c2c. Scripts and logs:
+  `../dvfopt-fsp2d/.superpowers/sdd/2026-12-11-fsp-all-speed/speed_probes_2026-12-13/`
+  (the build ledger's entries of 2026-12-13 12:30, 12:40 and 12:55 have every figure).
+  - Where a whole brain's time goes (the timing night's log, raw B0039, four workers,
+    6,919 s). Levels 0.01, 0.002 and 0.0004 are 69 % of the run, and each of their six
+    colour waves lasts as long as ONE slab solve of the first 48 planes that stops at the
+    cap of 60 steps (487 to 769 s each, and up to 75 s more for the report between two
+    levels; the pool is 46 to 87 % busy meanwhile). Level 0.05, 29 % of the run, is bound by
+    the pool's whole work, and its capped solve of planes 0 to 23 costs 16.9 s a step
+    beside three other solves, twice what the same step costs alone. So the run is 480
+    capped steps of the first 48 planes; everything else fits in their shadow.
+  - One such step alone, 6 threads, quiet machine, on the window of the first planes
+    (875,520 vertices; 3.05 million active conditions, 16.08 million touched conditions in
+    459,421 cells, 243,190 free vertices, one region). Last level, 8.75 s a step: the
+    matrix build 3.48 s (40 %), the linear solve 2.40 s (27 %: Gauss-Seidel sweeps 0.88,
+    matrix products 0.64, packing and components in NumPy and SciPy 0.40, the hierarchy
+    0.23), the refining trials 0.61 s, the regions 0.51 s, the refused lengths 0.24 s, and
+    about twenty small parts, 1.4 s together. First level, 8.52 s a step: the linear solve
+    4.01 s (47 %), the matrix build 1.81 s (21 %), the rest as above.
+  - Four changes that keep every bit, three of them tried with throwaway code on one
+    captured step and compared bit for bit with what the current kernels return:
+    (1) a matrix build that passes no block between threads: each thread owns the vertex
+    rows of a band of the grid, computes the curvature block of every condition whose cell
+    meets its band, and adds into its own rows in the order of the conditions. Today one
+    thread scatters every 24 x 24 block out of the cache of the core that made it, which is
+    why the kernel gains nothing past 6 threads (3.3 s at 6, 3.0 s at 12, 3.4 s at 24 on a
+    quiet machine, and slower than at 6 on a busy one) and why more than 6
+    threads gave nothing on 2026-12-12. The prototype on a quiet machine (12:44, last
+    level): 2.05 s at 6 threads where the current kernel takes 3.29 s, 1.68 s at 8, 1.41 s
+    at 12, 1.34 s at 24 (the current kernel: 2.95, 2.99, 3.42 s); choosing the bands costs
+    0.05 s more; the same matrix and gradient bit for bit at 6, 8, 12, 16 and 24 threads,
+    and on the 20-voxel crop `sub20` as well.
+    (2) the step-length bookkeeping by cell, not by condition. The 35 conditions of a cell
+    have the same 8 corners, and the loop keeps a table of 8 vertex ids for each of the
+    16.08 million touched conditions, unions them one condition at a time and gathers
+    index arrays of that length several times a step. The regions from the cells: 0.65 s
+    -> 0.07 s in the prototype's own timing (0.51 s a step by the quiet clock), the same
+    labels (all moving corners of a cell are one component, since the
+    centre coefficient uses all 8 corners). The other passes of that kind (the touched set,
+    the vertex table, the gathers and masks of the trials) are about 0.85 s of the step by
+    the clock; not prototyped.
+    (3) the linear solve: the matrix product with its rows on the threads (0.0355 s ->
+    0.0193 s at 6 threads, the same bits; it helps a solve that runs alone, and nothing
+    beside three others, as measured before) and the packing of the matrix and the
+    components as one compiled pass (0.40 to 0.67 s a step today; not prototyped).
+    (4) two small NumPy passes compiled (the logarithms of the two barrier weights, the
+    filter of the active set): 0.25 s a step today, about 0.15 s of it to gain; not
+    prototyped.
+    Together about 30 % of a hard step at both levels (2.6 to 2.8 s of 8.5 to 8.75 s: the
+    build 1.3 s, the bookkeeping about 0.85 s, the solve about 0.55 s, the small passes
+    0.15 s at the last level), a little over half of it measured and the rest read off the
+    clock; for a whole brain under `'all'` that is roughly 25 to 30 % less time, an
+    estimate (1 h 55 min would become about 1 h 25 min). The Gauss-Seidel sweeps (0.9 to
+    1.5 s a step) and the curvature arithmetic stay: the sweeps are bound by memory and
+    their order is the result.
+  - An ordinary slab (planes 96 to 119 of raw B0039, whole planes, first level, 6 threads,
+    the machine at 67 % CPU from other programs, so only the shares count): 2.43 s a step;
+    the linear solve 48 %, the bookkeeping of the step length 31 %, the matrix build 13 %.
+    So for the slabs that fill the pool at level 0.05 change (2) weighs most and change (1)
+    least; the estimate for such a step is 20 to 30 %.
+  - The machine itself (a bench with no solver in it, quiet machine, 12:39 to 12:42).
+    Arithmetic that touches no memory, the same fixed work on every thread: a round of 6
+    threads takes 1.6 times as long as one thread alone (so 6 threads do 3.7 times one
+    thread's work), 8 threads 2.1 times, 24 threads 3.2 times (7.6 times one thread's
+    work in all). The fast cores ran at up to 5.0 GHz with one or two busy threads and at
+    3.7 to 3.9 GHz with 24 (a quarter slower), the slow cores at 3.1 to 3.6 GHz. The rest
+    of the loss is presumably where the threads run (a slow core, or two threads on one
+    fast core): a round of equal chunks ends with its slowest thread. A test that keeps
+    the solver's threads on the fast cores (a process affinity, nothing set in the system)
+    is queued for a quiet moment and will say. Memory: one thread moves 14.3 GB a second,
+    6 threads 20.4, 12 threads 23.2, 24 threads 21.0. One thread alone takes two thirds of
+    what the machine has; that agrees with the earlier finding that a step beside three
+    other solves costs twice what it costs alone because of memory, and the memory kit's
+    speed (2133 MHz where it is sold for 3200; the user's open item) is the one lever on
+    that part.
+  - The idle threads of numba's thread layer here (Microsoft's OpenMP) keep spinning for
+    about 0.1 s after every threaded call (measured: a call of 6 threads every 0.05 s keeps
+    4.8 cores busy with no work; with `OMP_WAIT_POLICY=PASSIVE` in the environment 0.01).
+    In a lone solve that should cost little; in a full pool it is cores taken from the
+    other workers at every change from a threaded kernel to serial code. Whether the
+    passive setting pays in a pool is a night's measurement (four processes); not run.
+  - Closed that day. The step's index sets do not repeat (the active and the free set
+    differ in every step, 99.6 to 99.97 % kept), so reusing the hierarchy's index structure
+    gives nothing in the hard steps. Fresh memory costs 0.08 to 0.15 s a GB more than a kept
+    buffer here, so keeping the buffers is 3 to 5 % at most. A forward sweep from zero that
+    stops at the diagonal is slower (0.040 s against 0.027 s). The order of the solves is
+    as good as an order can be under the cost of company; starting a level's first hard
+    solve beside the level before's last one (they do not read each other) would take 5 to
+    10 % off a volume and costs the driver its state after each level: not recommended, as
+    before.
+  - Not on the table, because the results change: the step cap, fewer levels, single
+    precision, looser linear solves, a coloured (parallel) Gauss-Seidel, the graphics card
+    (single precision, the half-stored matrix and the card were measured on 2026-12-04 to
+    12-06 under the six, the bullet "Measured" below: none was worth building).
+  - Pull request 134 passed its seven checks (12:31) and is open and mergeable; merging is
+    the user's.
+- **(2026-12-13 04:55): the speed build for `conditions='all'` is built,
   reviewed and timed (code 1e01c2c): the same fields bit for bit on every test and on
   whole raw B0039, with the cell computations on threads. Whole raw B0039 under `'all'`
   took 1 h 55 min, against 3 h 11 min with the code before the build on the same night
