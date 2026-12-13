@@ -1,0 +1,99 @@
+== 1. the plan's python blocks compile (number, line, lines, first line)
+0 138 65 | """Baselines of the six for test_fsp_cells.py: the outputs of fsp_loca
+1 214 38 | """Tests of conditions='all' (the 35 conditions a cell) and of what mu
+2 292 33 | def test_the_counting_scripts_return_what_they_print(tmp_path, capsys)
+3 369 37 | @compiled_only
+4 462 106 | def _cells(shape=(4, 5, 6), seed=3, sigma=0.4, table=None):
+5 602 36 | @compiled_only
+6 672 116 | def _dense(Hd, cols):
+7 816 50 | @compiled_only
+8 904 169 | ZERO = (
+9 1137 135 | def run_main(monkeypatch, folder, phi, *args):
+10 1303 12 | PINNED = {}  # name -> (Newton steps, L2), measured before the assembl
+== 2. the plan's code under the branch's ruff rules (check, then format)
+All checks passed!
+2 files already formatted
+== 3. Task 2: today's printed lines of the counting scripts are the expected ones
+8 expected lines
+ok     central-difference Jacobian: 25 voxels <= 0, 27 below 0.01, min -3.2056 (of 504 voxels)
+ok     Kuhn 6 tets (the certificate): 231 cells <= 0, 233 below 0.01, min -4.18653 (of 336 cells)
+ok     8 corner Jacobians: 264 cells with one <= 0 (78.57143 %), 522 determinants <= 0, min -5.0510
+ok     2 central tets: 47 cells with one <= 0, min -1.3972
+ok     any of the ten (corners + central): 267 cells (79.46429 %)
+ok     proven positive on the whole cell: 69 (52 at once, 17 after bisection)
+ok     folded (a point with Jacobian <= 0): 267 (79.46429 %): 264 at a corner, 3 only inside the cell
+ok     undecided: 0; smallest Bernstein coefficient -5.0510
+== 4. the untouched solver: the start alone on both paths, the reports, a field that
+==    passes the six only, a field that already passes
+CODE 045f8c4d9c0d COMPILED True
+A identity bit-equal: True | max diff 0.0
+B identity first log line:    phase 0: 12 passes, 0.3s, held back 989 of 990 vertices, L2=120.713 min=+0.03510
+A multiscale bit-equal: True | max diff 0.0
+B multiscale first log line:    phase 0: 16 passes, 0.0s, held back 989 of 990 vertices, L2=118.440 min=+0.03510
+E keys: ['cg', 'complete', 'exit', 'held', 'mg', 'newton', 'smin', 'trials']
+F reports with snap_every=1: 27 | mus seen: ['0.0004', '0.0004@1', '0.0004@2', '0.0004@3', '0.002', '0.002@1', '0.002@2', '0.002@3', '0.002@4', '0.01', '0.01@1', '0.01@2', '0.05', '0.05@1', '0.05@10', '0.05@11', '0.05@12', '0.05@13', '0.05@2', '0.05@3', '0.05@4', '0.05@5', '0.05@6', '0.05@7', '0.05@8', '0.05@9', 'inflate']
+  [six_only]
+six_only.npy  shape (8, 9, 10)
+  central-difference Jacobian: 14 voxels <= 0, 15 below 0.01, min -1.2279 (of 720 voxels)
+  Kuhn 6 tets (the certificate): 0 cells <= 0, 0 below 0.01, min +0.06100 (of 504 cells)
+  8 corner Jacobians: 339 cells with one <= 0 (67.26190 %), 533 determinants <= 0, min -4.8924
+  2 central tets: 65 cells with one <= 0, min -1.7006
+  any of the ten (corners + central): 354 cells (70.23810 %)
+fields/six_only.npy  (504 cells, depth 6, 0 s)
+  proven positive on the whole cell: 152 (124 at once, 28 after bisection)
+  folded (a point with Jacobian <= 0): 352 (69.84127 %): 339 at a corner, 13 only inside the cell
+  undecided: 0; smallest Bernstein coefficient -4.8924
+  [clean]
+clean.npy  shape (8, 9, 10)
+  central-difference Jacobian: 0 voxels <= 0, 0 below 0.01, min +0.9429 (of 720 voxels)
+  Kuhn 6 tets (the certificate): 0 cells <= 0, 0 below 0.01, min +0.90916 (of 504 cells)
+  8 corner Jacobians: 0 cells with one <= 0 (0.00000 %), 0 determinants <= 0, min +0.9177
+  2 central tets: 0 cells with one <= 0, min +0.9423
+  any of the ten (corners + central): 0 cells (0.00000 %)
+fields/clean.npy  (504 cells, depth 6, 0 s)
+  proven positive on the whole cell: 504 (504 at once, 0 after bisection)
+  folded (a point with Jacobian <= 0): 0 (0.00000 %): 0 at a corner, 0 only inside the cell
+  undecided: 0; smallest Bernstein coefficient +0.9177
+D six: comes back bit for bit: True
+== 5. Tasks 4 and 6: the plan's test code on the trial's kernels (a stand-in module)
+arm c35 | conditions 35 | members 72 | edges 18
+ok: the 35 conditions are the tests of the independent code (up to the six-mesh tail)
+ok: the cell assembly is dense algebra (1e-13)
+ok: the compiled curvature is the member-wise positive part (1e-12)
+arm c6 | conditions 6 | members 6 | edges 12
+ok: the six as cell conditions are the six as tetrahedra (values, gradients, assembly)
+ok: six mesh 6 True 2.220446049250313e-16
+== 6. Task 7: the start without values against the NumPy loop; the step-length filter;
+==    Task 5: the regions
+sigma 0.6: passes [12, 12] [12, 12] | max diff 0.00e+00 | min - TAU - s_lim +2.82e-12 | moved True held True | bit-equal True
+sigma 2.5: passes [12, 12] [12, 12] | max diff 0.00e+00 | min - TAU - s_lim +5.55e-12 | moved True held True | bit-equal True
+scale 0.5: 2039 of 2100 above the wall | out<=at_all True | out.max 8 | out>=clear True | refuse a length: 465 | clear.max 8 at_all.max 8
+scale 30.0: 2039 of 2100 above the wall | out<=at_all True | out.max 11 | out>=clear True | refuse a length: 972 | clear.max 11 at_all.max 11
+regions: 5 5 True True
+== 7. Task 8: every case under the 35 conditions (wall times vary), a run cut by its
+==    budget, the six as cell conditions against the six
+arm c35 code acd2bb6f5723+c35.b8e8e2
+noise            1.3s reports   5 newton 24 mg 0 cg 2291 exit retired | in: kuhn 861 cd 167 | out not 0: none | smallest +0.01013 bern/6 +0.01015 smin 3.3801654250735155e-05 | L2 16.316063 of 37.779
+other_size       0.5s reports   5 newton 24 mg 0 cg 2236 exit retired | in: kuhn 522 cd 117 | out not 0: none | smallest +0.01015 bern/6 +0.01015 smin 5.1911894382717164e-05 | L2 12.975299 of 29.695
+rough            1.1s reports   5 newton 46 mg 0 cg 7196 exit retired | in: kuhn 497 cd 313 | out not 0: none | smallest +0.01011 bern/6 +0.01010 smin 7.78619773800747e-06 | L2 46.260986 of 69.737
+dz0              0.4s reports   5 newton 20 mg 0 cg 1675 exit retired | in: kuhn 365 cd 57 | out not 0: none | smallest +0.01017 bern/6 +0.01018 smin 7.031108288962397e-05 | L2 8.441321 of 22.942
+border           0.6s reports   5 newton 39 mg 0 cg 5964 exit retired | in: kuhn 271 cd 169 | out not 0: none | smallest +0.01010 bern/6 +0.01013 smin 1.0607063116035986e-06 | L2 20.419547 of 41.007
+one_layer        0.1s reports   5 newton 21 mg 0 cg 0 exit retired | in: kuhn 63 cd 34 | out not 0: none | smallest +0.01016 bern/6 +0.01017 smin 5.952470210376752e-05 | L2 4.888709 of 13.526
+multiscale       0.8s reports   5 newton 25 mg 0 cg 2422 exit retired | in: kuhn 869 cd 188 | out not 0: none | smallest +0.01015 bern/6 +0.01015 smin 4.52290695497435e-05 | L2 16.603333 of 37.851
+multigrid        0.5s reports   5 newton 24 mg 288 cg 0 exit retired | in: kuhn 452 cd 102 | out not 0: none | smallest +0.01012 bern/6 +0.01012 smin 2.3283588858858187e-05 | L2 11.599235 of 27.402
+budget           0.5s reports   4 newton 19 mg 0 cg 1371 exit retired | in: kuhn 894 cd 160 | out not 0: none | smallest +0.01037 bern/6 +0.01040 smin 0.0002681164180774239 | L2 16.935728 of 37.923
+snap             0.3s reports  24 newton 23 mg 0 cg 0 exit retired | in: kuhn 180 cd 57 | out not 0: none | smallest +0.01014 bern/6 +0.01017 smin 4.04786490453557e-05 | L2 7.107950 of 18.462
+numpy_pair_31    0.1s reports   5 newton 21 mg 0 cg 0 exit retired | in: kuhn 65 cd 25 | out not 0: none | smallest +0.01019 bern/6 +0.01020 smin 9.283334499636878e-05 | L2 4.464696 of 12.075
+numpy_pair_32    0.1s reports   5 newton 25 mg 0 cg 0 exit retired | in: kuhn 64 cd 26 | out not 0: none | smallest +0.01019 bern/6 +0.01020 smin 9.18956240290262e-05 | L2 4.743132 of 12.627
+slab_field       0.7s reports   5 newton 24 mg 0 cg 2173 exit retired | in: kuhn 829 cd 167 | out not 0: none | smallest +0.01013 bern/6 +0.01013 smin 3.3098892809772795e-05 | L2 16.164636 of 36.606
+seed3_plain      0.8s reports   5 newton 24 mg 0 cg 2272 exit retired | in: kuhn 869 cd 188 | out not 0: none | smallest +0.01015 bern/6 +0.01015 smin 4.522324112489484e-05 | L2 16.603436 of 37.851
+clean field comes back bit for bit: True
+budget 6.5: reports ['inflate', 0.05] | last: complete False newton 4 exit budget | smallest +0.01904
+budget 12.5: reports ['inflate', 0.05] | last: complete True newton 10 exit retired | smallest +0.02218
+budget 20.5: reports ['inflate', 0.05, 0.01, 0.002] | last: complete False newton 14 exit budget | smallest +0.01196
+budget 40.5: reports ['inflate', 0.05, 0.01, 0.002, 0.0004] | last: complete True newton 25 exit retired | smallest +0.01013
+arm c6 | solver 045f8c4d9c0d
+(3, 10, 12, 11) seed 1: newton six 27 cells 27 | L2 six 13.038866 cells 13.038867 rel diff 7.26e-09 | max field diff 6.36e-06
+(3, 10, 12, 11) seed 3: newton six 26 cells 26 | L2 six 13.926999 cells 13.926999 rel diff 1.02e-09 | max field diff 1.45e-05
+(3, 8, 9, 10) seed 13: newton six 28 cells 28 | L2 six 10.035546 cells 10.035546 rel diff 3.30e-08 | max field diff 1.23e-05
+(3, 7, 9, 13) seed 12: newton six 33 cells 33 | L2 six 10.473850 cells 10.473850 rel diff 5.51e-08 | max field diff 7.02e-06

@@ -1,0 +1,8 @@
+# the night of 2026-12-10 (ledger 2026-12-10 17:15:03, 18:11:20 and the entry after it, rulings R167 to R178, readings N1 to N7): the throwaway solver of the trial of stronger 3D tests at full plane size. KIND MEM_GB LIMIT NAME COMMAND
+clock 12 45 band_typ_a6 bash ../dvfopt-fsp2d/.superpowers/sdd/2026-11-17-fsp-vs-garanzha-2d/speed_probes/night12_items.sh band 6 typ benchmarks/output/feasible_side_inputs/b0039_raw_z252_276.npy
+clock 12 45 band_typ_a16 bash ../dvfopt-fsp2d/.superpowers/sdd/2026-11-17-fsp-vs-garanzha-2d/speed_probes/night12_items.sh band 16 typ benchmarks/output/feasible_side_inputs/b0039_raw_z252_276.npy
+clock 12 45 band_typ_a34 bash ../dvfopt-fsp2d/.superpowers/sdd/2026-11-17-fsp-vs-garanzha-2d/speed_probes/night12_items.sh band 34 typ benchmarks/output/feasible_side_inputs/b0039_raw_z252_276.npy
+clock 14 45 band_typ_c35 bash ../dvfopt-fsp2d/.superpowers/sdd/2026-11-17-fsp-vs-garanzha-2d/speed_probes/night12c_items.sh band c35 typ benchmarks/output/feasible_side_inputs/b0039_raw_z252_276.npy
+heavy 24 0 vol_a16 bash ../dvfopt-fsp2d/.superpowers/sdd/2026-11-17-fsp-vs-garanzha-2d/speed_probes/night12_items.sh volume 16 2026-12-11T07:00
+heavy 28 0 vol_c35 bash ../dvfopt-fsp2d/.superpowers/sdd/2026-11-17-fsp-vs-garanzha-2d/speed_probes/night12c_items.sh volume c35 2026-12-11T07:00
+heavy 28 0 vol_a34 bash ../dvfopt-fsp2d/.superpowers/sdd/2026-11-17-fsp-vs-garanzha-2d/speed_probes/night12_items.sh volume 34 2026-12-11T07:00
