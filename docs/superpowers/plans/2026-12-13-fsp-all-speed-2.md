@@ -36,7 +36,8 @@ Where things are:
   `test_fsp_scripts.py` and the rest stay as they are).
 - In `fsp_local.py` these stay as they are: `class Mesh3`, `class Mesh2`, the six's kernels,
   and the cell kernels `_kind_psd`, `_kval`, `_cell_vals`, `_cvals_rows`, `_cvals_ids`,
-  `_cgrads`, `_crefused`, `_csimplices`, `_uf_tv`, `_region_terms`, and their threaded twins.
+  `_cgrads`, `_crefused`, `_csimplices`, `_region_terms`, and their threaded twins (`_uf_tv`
+  changes only as Task 2 says).
 - The baselines live in `benchmarks/output/feasible_side_speed/` of the main checkout (not in
   git; written by the solver before the first speed build). Nothing ever replaces them.
 - Python, pytest and ruff run from the ROOT OF THE MAIN CHECKOUT with its `.venv`:
@@ -265,7 +266,9 @@ A new kernel goes beside the kernel it replaces or belongs with, inside the exis
   slot j of kind q, so `mesh.off[mesh.kind_corner]` equals `mesh.kind_off`); `MeshCell.full`
   (bool: some kind uses all 8 corners); `_uf_cells(cells, H, W, off, kc, la, nA, vlab, tlab)
   -> int` (the outputs of `_uf_tv` on every condition of the cells `cells`, ascending);
-  `regions(n, A, tv_m, whole=None)` with `whole = (mesh, tid)`.
+  `_uf_number(parent, vlab, tlab) -> int` (the numbering of the components and the label of
+  each simplex: the last two loops of `_uf_tv`, moved out of it unchanged and called by both
+  kernels); `regions(n, A, tv_m, whole=None)` with `whole = (mesh, tid)`.
 - Consumes: `same_bits`, `compiled_only`.
 
 - [ ] **Step 1: Write the failing test**
@@ -344,9 +347,11 @@ A new kernel goes beside the kernel it replaces or belongs with, inside the exis
                     parent[max(a, b)] = min(a, b)
 ```
 
-  followed by the numbering and the last loop of `_uf_tv`, unchanged (`num`, `count`,
-  `vlab`, then `tlab[i] = vlab[r] if r >= 0 else vlab[nA - 1]` over `tlab.size`), returning
-  `count`. In `regions`, inside the branch `COMPILED and tv_m.shape[1] == 8`: when `whole`
+  and then `return _uf_number(parent, vlab, tlab)`. `_uf_number` (placed before `_uf_tv`)
+  is the numbering loop and the last loop of `_uf_tv` (`num`, `count`, `vlab`, then
+  `tlab[i] = vlab[r] if r >= 0 else vlab[nA - 1]` over `tlab.size`, with
+  `nA = parent.size`), moved there without a change of an operation; `_uf_tv` ends with the
+  same `return _uf_number(parent, vlab, tlab)`, so the block exists once. In `regions`, inside the branch `COMPILED and tv_m.shape[1] == 8`: when `whole`
   is given and `whole[0].full`, `cells = np.ascontiguousarray(tid[:: mesh.nq] // mesh.nq)`
   and `_uf_cells(cells, mesh.shape[1], mesh.shape[2], mesh.off, mesh.kind_corner, la,
   A.size, vlab, tlab)`; otherwise `_uf_tv` as now. The docstring of `regions` says what
@@ -381,7 +386,8 @@ A new kernel goes beside the kernel it replaces or belongs with, inside the exis
     tlab)` leaves the `dst` that `dst[ok[tlab]] = src[ok[tlab]]` leaves (bytes).
   - `test_the_merit_before_the_step_is_the_trial_sums_at_length_0`: seeded states built as in
     `test_the_region_terms_are_the_numpy_sums` (ncomp 1, 3, 50; values at the edges: NaN, 0,
-    negative, exactly `tau + s_hat`), with some entries of `u` set to -0.0, some of `u_in` to
+    negative, exactly `tau + s_hat`; move that test's state builder into a helper both tests
+    use, without changing what that test checks), with some entries of `u` set to -0.0, some of `u_in` to
     0.0 and to -0.0, and `dA` with entries of magnitude 1e6: with `rA = u[A] - u_in[A]`, `v_old` the values and
     `s_old = v_old - tau`, the NumPy lines `np.bincount(vlab, weights=0.5 * (rA**2).sum(1),
     minlength=ncomp) + fl.barsum(s_old, s_hat, kap, tlab, ncomp)` have the bytes of
