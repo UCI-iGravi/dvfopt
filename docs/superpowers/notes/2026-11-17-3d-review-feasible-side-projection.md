@@ -92,9 +92,10 @@ is "State 2026-12-04 04:37".**
   bytes, and a Newton step is 16 to 25 % shorter on a quiet machine. THE ACCEPTANCE RUN OF
   A WHOLE BRAIN UNDER `'all'` HAS NOT RUN YET: the night of 2026-12-13 was missed (this
   session went quiet at 18:31, before the queue was started, and woke with the user's "How
-  is it" on 2026-12-14 at 05:18). Raw B0039 under the six was started on 2026-12-14 at
-  05:52 (the user: "You may queue a short run after you are done"); raw B0039 under
-  `'all'` is set for the night of 2026-12-14, 22:00.** The go-ahead for the build: "Yes
+  is it" on 2026-12-14 at 05:18). Raw B0039 under the six ran on 2026-12-14 from 05:52 to
+  06:45 (the user: "You may queue a short run after you are done") and gave the stored
+  field bit for bit; raw B0039 under `'all'` is set for the night of 2026-12-14,
+  22:00.** The go-ahead for the build: "Yes
   investigate", the user's answer to "Do you want me to build the first two speed changes
   (the new matrix build and the per-cell bookkeeping) into the FSP solver script on the
   research branch, as local commits with nothing pushed, and then run one acceptance night
@@ -154,7 +155,15 @@ is "State 2026-12-04 04:37".**
     under the six with a8d7146, four workers: started 05:52 through the queue
     (`benchmarks/output/feasible_side_edge_probe/morning15.log`; R260: the shortest item
     of the acceptance night, taken as the user's "short run"); it passes when the field is
-    the stored field of the cohort run bit for bit. Raw B0039 under `'all'`: the night of
+    the stored field of the cohort run bit for bit. RESULT (06:45): exit 0, and the field
+    is the stored field `raw_full_b0039_da7605c.npy` BIT FOR BIT (folder
+    `benchmarks/output/feasible_side_all_speed2_night/vol_b0039_six_a8d7146/`, file `ok`).
+    Its time: 3,107 s whole (the start 275 s; the four levels 1,305, 687, 483 and 357 s),
+    where the code before the build took 3,405 s on the timing night (192 s; 1,362, 799,
+    623 and 429 s). Not a clean pair: another morning, the machine at 35 % mean CPU with
+    another project's tests beside the run (the timing night's run: 37 %), and the start
+    was slower this time. Under the six only the small passes of change (3) apply, so
+    read it as "no slower, perhaps a tenth faster". Raw B0039 under `'all'`: the night of
     2026-12-14, 22:00 (`night15_queue.txt`, `night15.log`; the launcher lives in the
     session that started it, so that session must stay open); it passes when the four
     tests' counts are 0 and the field is the acceptance night's field bit for bit. No run
