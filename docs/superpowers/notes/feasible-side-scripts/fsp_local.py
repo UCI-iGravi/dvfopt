@@ -1691,25 +1691,48 @@ if njit:
             if n > out[r]:
                 out[r] = n
 
+    @njit(cache=True)
+    def _band_bounds(tv, kind, koff0, H, W, nth):
+        """nth + 1 ascending bounds of vertex layers along y, from 0 to H: band c owns the
+        vertices of the layers lo[c] .. lo[c + 1] - 1. The bands hold about the same number of
+        the conditions, each counted in the layer of its cell. They shape the load only:
+        _cassemble_bands gives the same bits for any ascending bounds from 0 to H."""
+        hw = H * W
+        m = tv.shape[0]
+        cnt = np.zeros(H, dtype=np.int64)
+        for t in range(m):
+            cnt[((tv[t, 0] - koff0[kind[t]]) % hw) // W] += 1
+        lo = np.empty(nth + 1, dtype=np.int64)
+        lo[0] = 0
+        c = 1
+        run = 0
+        for y in range(H):
+            run += cnt[y]
+            while c < nth and run * nth >= c * m:
+                lo[c] = y + 1
+                c += 1
+        while c <= nth:
+            lo[c] = H
+            c += 1
+        return lo
+
     @njit(parallel=True, cache=True)
-    def _cassemble_threads(U, tv, kind, lf, gr, d2, w1, slot8, Hd, cols, g, off, koff0, T, nth):
+    def _cassemble_bands(U, tv, kind, lf, gr, d2, w1, slot8, Hd, cols, g, off, koff0, T, lo, H, W):
         """For every active condition: its curvature term (_kind_psd) plus d2 g g^T into the
         block slots of its free corners, and w1 g into the gradient (_psd_curv and _scatter in
         one pass). lf: local id of a free vertex of the system, -1 otherwise.
-        Its bits do not depend on nth or the thread count. In rounds of nth chunks of
-        ASSEMBLY_CHUNK conditions: on the threads, the curvature term of each condition of the
-        round (_kind_psd, a pure function of its inputs) into its own 24 x 24 block; then, on
-        one thread and in ascending order of the conditions, the scatter reading that block. No
-        sum crosses a chunk, and every sum into Hd and g is made in the order of the conditions.
-        nth: the chunks of a round (assemble_slots passes the thread count, one chunk a thread);
-        it shapes the chunks only."""
+        Its bits depend neither on the bounds lo nor on the thread count: a row (a vertex)
+        belongs to exactly one band, so one thread makes every sum into it, over the conditions
+        in ascending order, as the serial scatter does (a condition adds at most one term to an
+        entry). _kind_psd is a pure function of its inputs, so a condition whose cell lies across
+        two bands gives both the same block, and each band keeps only the rows of its layers."""
         KU_PTR, KU_C = T[6], T[7]
         m = tv.shape[0]
-        size = ASSEMBLY_CHUNK * nth  # conditions a round
-        Pb = np.empty((min(size, m), 24, 24))  # a block's entries outside its kind are not read
-        for r0 in range(0, m, size):
-            r1 = min(r0 + size, m)
-            for c in prange(nth):  # chunk c of the round, its own scratch; it may be empty
+        hw = H * W
+        for c in prange(lo.size - 1):  # band c, its own scratch; it may hold no layer
+            y0, y1 = lo[c], lo[c + 1]
+            if y1 > y0:
+                P = np.empty((24, 24))  # a block's entries outside its kind are not read
                 Y = np.empty((3, 3))
                 G = np.empty((3, 3))
                 Vm = np.empty((3, 3))
@@ -1719,33 +1742,35 @@ if njit:
                 s = np.empty(3)
                 dm = np.empty((3, 3))
                 gv = np.empty(18)
-                for t in range(r0 + c * ASSEMBLY_CHUNK, min(r0 + (c + 1) * ASSEMBLY_CHUNK, r1)):
+                for t in range(m):  # every condition, in ascending order
                     q = kind[t]
                     v0 = tv[t, 0] - koff0[q]
-                    _kind_psd(U, v0, q, w1[t], off, T, Pb[t - r0], Y, G, Vm, Um, A, Z, s, dm, gv)
-            for t in range(r0, r1):  # the scatter, condition by condition in ascending order
-                P = Pb[t - r0]
-                q = kind[t]
-                v0 = tv[t, 0] - koff0[q]
-                w = d2[t]
-                for ii in range(KU_PTR[q], KU_PTR[q + 1]):
-                    ci = KU_C[ii]
-                    r = lf[v0 + off[ci]]
-                    if r < 0:
+                    cy = (v0 % hw) // W  # the y layer of the cell: its vertices are in cy, cy + 1
+                    if cy + 1 < y0 or cy >= y1:
                         continue
-                    for p in range(3):
-                        g[3 * r + p] += w1[t] * gr[t, ci, p]
-                    for jj in range(KU_PTR[q], KU_PTR[q + 1]):
-                        cj = KU_C[jj]
-                        qv = lf[v0 + off[cj]]
-                        if qv < 0:
+                    _kind_psd(U, v0, q, w1[t], off, T, P, Y, G, Vm, Um, A, Z, s, dm, gv)
+                    w = d2[t]
+                    for ii in range(KU_PTR[q], KU_PTR[q + 1]):
+                        ci = KU_C[ii]
+                        vy = cy + ((ci >> 1) & 1)
+                        if vy < y0 or vy >= y1:  # the row of another band
                             continue
-                        sl = slot8[ci, cj]
-                        cols[r, sl] = qv
+                        r = lf[v0 + off[ci]]
+                        if r < 0:
+                            continue
                         for p in range(3):
-                            gi = w * gr[t, ci, p]
-                            for e in range(3):
-                                Hd[r, sl, p, e] += P[3 * ci + p, 3 * cj + e] + gi * gr[t, cj, e]
+                            g[3 * r + p] += w1[t] * gr[t, ci, p]
+                        for jj in range(KU_PTR[q], KU_PTR[q + 1]):
+                            cj = KU_C[jj]
+                            qv = lf[v0 + off[cj]]
+                            if qv < 0:
+                                continue
+                            sl = slot8[ci, cj]
+                            cols[r, sl] = qv
+                            for p in range(3):
+                                gi = w * gr[t, ci, p]
+                                for e in range(3):
+                                    Hd[r, sl, p, e] += P[3 * ci + p, 3 * cj + e] + gi * gr[t, cj, e]
 
     @njit(cache=True)
     def _chunk_bounds(n, k):
@@ -2454,7 +2479,6 @@ def barsum(s, sh, kap, label, ncomp):
 
 SIZES = (129, 65, 33, 17, 9, 5, 3)  # box widths of the smoothed targets, coarsest first
 HESS_CHUNK = 250_000  # simplices per chunk in the curvature assembly
-ASSEMBLY_CHUNK = 256  # conditions a thread and round of _cassemble_threads (changes no bit)
 
 
 def smooth(phi, size):
@@ -2517,8 +2541,9 @@ def assemble_slots(mesh, u, tv, kind, gr, w1, d2, F, rF):
     volumes (m, 4, 3) and the two barrier weights; rF = (u - u_in)[F]. P is the positive
     semi-definite part of w1 * Hess V per simplex (_psd_curv), HESS_CHUNK simplices at a time.
     For a MeshCell the gradients are (m, 8, 3), a row has 27 slots, and the curvature term and
-    the scatter are one compiled pass, not _psd_curv by HESS_CHUNK: _cassemble_threads, the
-    curvature terms on numba's threads, with the same bits whatever their count."""
+    the scatter are one compiled pass, not _psd_curv by HESS_CHUNK: _cassemble_bands, one band
+    of y layers a thread (each thread makes all the sums into its own rows), with the same bits
+    whatever the thread count or the bounds of the bands."""
     lf = np.full(mesh.n, -1, dtype=np.int64)
     lf[F] = np.arange(F.size)
     ns = mesh.slot_off.size
@@ -2527,11 +2552,29 @@ def assemble_slots(mesh, u, tv, kind, gr, w1, d2, F, rF):
     cols[:, ns // 2] = np.arange(F.size)  # the identity: the diagonal block is slot ns // 2
     Hd[:, ns // 2, 0, 0] = Hd[:, ns // 2, 1, 1] = Hd[:, ns // 2, 2, 2] = 1.0
     g = rF.ravel().copy()
-    if isinstance(mesh, MeshCell):  # curvature and scatter in one pass, no chunks
-        # one chunk a thread; the count is read here: numba caches no kernel that reads it
-        nth = numba.get_num_threads()
-        _cassemble_threads(
-            u, tv, kind, lf, gr, d2, w1, mesh.slot, Hd, cols, g, mesh.off, mesh.koff0, mesh.T, nth
+    if isinstance(mesh, MeshCell):  # curvature and scatter in one pass, a band of layers a thread
+        _, H, W = mesh.shape
+        # the count is read here: numba caches no kernel that reads it
+        # ponytail: bands along y only; the longest axis if fields with few y layers ever matter
+        lo = _band_bounds(tv, kind, mesh.koff0, H, W, numba.get_num_threads())
+        _cassemble_bands(
+            u,
+            tv,
+            kind,
+            lf,
+            gr,
+            d2,
+            w1,
+            mesh.slot,
+            Hd,
+            cols,
+            g,
+            mesh.off,
+            mesh.koff0,
+            mesh.T,
+            lo,
+            H,
+            W,
         )
         return Hd, cols, g
     for t0 in range(0, tv.shape[0], HESS_CHUNK):

@@ -104,9 +104,8 @@ def test_the_band_cases_give_their_baselines(name, threads):
 # at 1 and 4 threads).
 
 
-@compiled_only
-@pytest.mark.parametrize('case', ['cluster', 'border'])
-def test_the_assembly_gives_the_bits_of_one_chunk(monkeypatch, case):
+def record_first_assembly(monkeypatch, case):
+    """The arguments of the first assemble_slots call of one Newton step, as copies."""
     phi = sb.crop('cluster') if case == 'cluster' else tfc.ALL_CASES['border'][0]()
     seen, real = [], fl.assemble_slots
 
@@ -119,31 +118,71 @@ def test_the_assembly_gives_the_bits_of_one_chunk(monkeypatch, case):
         m.setattr(fl, 'assemble_slots', first)
         fl.fsp_local(phi, conditions='all', mus=(0.05,), max_newton=1, log=None)
     assert len(seen) == 1
+    return seen[0]
 
-    def cut(n):  # the first n active conditions of the step
-        mesh, u, tv, kind, gr, w1, d2, F, rF = seen[0]
-        return mesh, u, tv[:n], kind[:n], gr[:n], w1[:n], d2[:n], F, rF
 
-    kernel, before = fl._cassemble_threads, fl.numba.get_num_threads()
+def cut(step, n):  # the first n active conditions of the step
+    mesh, u, tv, kind, gr, w1, d2, F, rF = step
+    return mesh, u, tv[:n], kind[:n], gr[:n], w1[:n], d2[:n], F, rF
+
+
+@compiled_only
+@pytest.mark.parametrize('case', ['cluster', 'border'])
+def test_the_band_assembly_gives_the_bits_of_one_band(monkeypatch, case):
+    step = record_first_assembly(monkeypatch, case)
+    H = step[0].shape[1]
+    before = fl.numba.get_num_threads()
+
+    def run(part, lo, threads):
+        fl.numba.set_num_threads(threads)
+        with monkeypatch.context() as m:
+            if lo is not None:
+                m.setattr(fl, '_band_bounds', lambda *a: np.array(lo, dtype=np.int64))
+            return fl.assemble_slots(*part)
+
     try:
-        for part, what in ((seen[0], 'the step'), (cut(3), '3 conditions'), (cut(0), 'none')):
-            # the reference: one thread, so assemble_slots passes one chunk (the curvature of a
-            # round, then its scatter in ascending order)
-            fl.numba.set_num_threads(1)
-            want = fl.assemble_slots(*part)
-            for threads in (2, 4):
-                fl.numba.set_num_threads(threads)
-                got = fl.assemble_slots(*part)
+        parts = ((step, 'the step'), (cut(step, 3), '3 conditions'), (cut(step, 0), 'none'))
+        for part, what in parts:
+            want = run(part, [0, H], 1)  # one band on one thread: the serial order
+            runs = [(None, 1), (None, 2), (None, 4), (list(range(H + 1)), 4)]
+            runs += [([0, 0, 3, 3, H, H], 4), ([0, H // 2, H], 4), ([0, 1, H], 4)]
+            for lo, threads in runs:
+                got = run(part, lo, threads)
                 for name, a, b in zip(('Hd', 'cols', 'g'), got, want):
-                    same_bits(a, b, f'{case}, {what}, {threads} threads, {name}')
-            fl.numba.set_num_threads(2)
-            with monkeypatch.context() as m:  # 3 chunks a round on 2 threads
-                m.setattr(fl, '_cassemble_threads', lambda *a: kernel(*a[:-1], 3))
-                got = fl.assemble_slots(*part)
-            for name, a, b in zip(('Hd', 'cols', 'g'), got, want):
-                same_bits(a, b, f'{case}, {what}, 3 chunks on 2 threads, {name}')
+                    same_bits(a, b, f'{case}, {what}, bounds {lo}, {threads} threads, {name}')
     finally:
         fl.numba.set_num_threads(before)
+
+
+@compiled_only
+def test_the_band_bounds(monkeypatch):
+    mesh, _, tv, kind, *_ = record_first_assembly(monkeypatch, 'cluster')
+    _, H, W = mesh.shape
+    koff0 = mesh.koff0
+
+    def bounds(tv, kind, nth):
+        lo = fl._band_bounds(tv, kind, koff0, H, W, nth)
+        assert lo.dtype == np.int64 and lo.size == nth + 1
+        assert lo[0] == 0 and lo[-1] == H and (np.diff(lo) >= 0).all()
+        return lo
+
+    for nth in (1, 2, 4, 7, 64):
+        bounds(tv, kind, nth)
+        bounds(tv[:0], kind[:0], nth)
+    assert bounds(tv, kind, 1).tolist() == [0, H]
+    lo = bounds(tv, kind, 4)
+    cy = ((tv[:, 0] - koff0[kind]) % (H * W)) // W
+    for c in range(4):
+        assert ((lo[c] <= cy) & (cy < lo[c + 1])).sum() * 2 <= tv.shape[0]
+
+
+@compiled_only
+def test_few_y_layers_on_four_threads():
+    phi = sb.noise((3, 4, 3, 5), 21)
+    want = fl.fsp_local(phi, conditions='all', log=None, threads=1)
+    got = fl.fsp_local(phi, conditions='all', log=None, threads=4)
+    same_bits(got, want, 'few y layers, 4 threads against 1')
+    assert got.tobytes() != phi.tobytes()
 
 
 @compiled_only
