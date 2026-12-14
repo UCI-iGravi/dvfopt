@@ -82,15 +82,95 @@ over-engineered; satisfies the constraints (0 folds); reasonable time; ideally c
   floor's removal as a reviewed change that also makes the command line refuse option
   names it does not know): "sure". Task 37.
 
-**WHERE THINGS STAND NOW (2026-12-13; first written 2026-12-04). Read this block;
+**WHERE THINGS STAND NOW (2026-12-14; first written 2026-12-04). Read this block;
 everything after it in this section is the dated history, and the newest dated paragraph
 is "State 2026-12-04 04:37".**
 
-- **NEWEST (2026-12-13 12:55): a second look for speed under `conditions='all'` that
+- **NEWEST (2026-12-14 06:00): the first two changes of the speed survey below are BUILT,
+  reviewed and tested (code a8d7146 on `research/feasible-side-projection`, four local
+  commits on 7515671, nothing pushed): every stored baseline comes back with the same
+  bytes, and a Newton step is 16 to 25 % shorter on a quiet machine. THE ACCEPTANCE RUN OF
+  A WHOLE BRAIN UNDER `'all'` HAS NOT RUN YET: the night of 2026-12-13 was missed (this
+  session went quiet at 18:31, before the queue was started, and woke with the user's "How
+  is it" on 2026-12-14 at 05:18). Raw B0039 under the six was started on 2026-12-14 at
+  05:52 (the user: "You may queue a short run after you are done"); raw B0039 under
+  `'all'` is set for the night of 2026-12-14, 22:00.** The go-ahead for the build: "Yes
+  investigate", the user's answer to "Do you want me to build the first two speed changes
+  (the new matrix build and the per-cell bookkeeping) into the FSP solver script on the
+  research branch, as local commits with nothing pushed, and then run one acceptance night
+  on raw B0039?" (ruling R251). Design
+  `docs/superpowers/specs/2026-12-13-fsp-all-speed-2-design.md`, plan
+  `docs/superpowers/plans/2026-12-13-fsp-all-speed-2.md`, build ledger
+  `../dvfopt-fsp2d/.superpowers/sdd/2026-12-13-fsp-all-speed-2/progress.md` (rulings R252
+  to R261; a task with a completion line is done, never dispatch it again).
+  - What was built, all of it the same bits (commits ecd000e, 0d90776, 92e9a2b and the
+    review fixes a8d7146; only `fsp_local.py` and `test_fsp_speed.py` changed):
+    (1) the matrix build by bands. `_cassemble_bands` replaces `_cassemble_threads`: each
+    numba thread owns the vertex rows of a band of y layers, computes the curvature block
+    of every condition whose cell meets its band and adds into its own rows in the order
+    of the conditions, so no block passes between threads. `_band_bounds` cuts the bands
+    so that they hold about the same number of conditions; the bits depend neither on the
+    bounds nor on the thread count. Bands run along y only (R254).
+    (2) the regions of the step length from the cells. Where a kind uses all 8 corners
+    (`MeshCell.full`), `_uf_cells` unions the moving corners of each touched cell once, in
+    place of once per condition; the numbering is one block shared with `_uf_tv`
+    (`_uf_number`), so the labels are the same.
+    (3) four small passes of the step length: the touched cells compiled (`_ctouch`), the
+    merit before the step taken as the trial sums at length 0 (`_region_terms`, no new
+    kernel), one index array a step for the refining trials, the copy of an accepted trial
+    compiled (`_take_sel`).
+    Left out, as designed: changes (3) and (4) of the survey, and cell-reading twins of
+    the other kernels (about 150 lines for about 3 % of a step, R255).
+  - That no bit changed: the 30 stored baselines, bytes and report statistics at 1 and 4
+    threads, in my own runs on a8d7146 (2026-12-14 05:21 to 05:30: 44 small cases and unit
+    tests, 36 crop cases, the 90 cell tests, the 190 older tests) and the four band cases
+    at 1 and 4 threads (05:36 to 05:45: 52 passed in the frozen copy of the night's
+    scripts). The deleted kernel against the band kernel on 9 recorded steps of three
+    cases at 1, 2, 4 and 6 threads, with the solver's bounds and with one band a layer:
+    the same bytes of matrix, column ids and gradient in 72 of 72. New unit tests for each
+    change (bands without a layer, more bands than layers, no condition; the regions from
+    the cells against those from the conditions; the compiled touching, copy and merit
+    against the NumPy lines they replace). Reviews: each task (no Critical, no Important),
+    the whole branch on opus (the same; three Minor, fixed in a8d7146), one re-review of
+    the fixes (clean).
+  - Day clocks (2026-12-13, 17:53 to 18:31; one process, 6 threads, each run started
+    after a look that found the machine at 12 to 15 % CPU; the window of the first planes
+    of raw B0039 unless said). The hard last-level step: 8.68 -> 6.64 s a step (one
+    instrumented script on both codes, back to back; without the instrument 8.75 and
+    9.06 s at noon, 6.77 s in the evening): the matrix build 3.4 to 3.6 -> 2.28 s, the
+    regions 0.51 -> 0.09 s, the refining trials 0.61 to 0.66 -> 0.40 s, the merit before
+    the step 0.14 -> 0.05 s, the touched cells 0.14 to 0.17 -> 0.03 s; the linear solve is
+    untouched (2.4 s). The hard first-level step: 8.94 -> 7.54 s (the matrix build 1.8 ->
+    1.2 s). A step of an ordinary slab (planes 96 to 119, whole planes): 1.46 -> 1.10 s.
+    That is 16 to 25 % of a step; the survey's estimate for these two changes was 20 to
+    23 %. What a whole brain gains is for the night to show.
+  - Memory: a worker's peak is that of the code before the build (the hard last-level
+    step, the kernels compiled in the process: 3.86 GB against 3.85 GB). The first cut of
+    change (3) kept one index array (0.13 GB on the hard steps) alive into the next step;
+    a run that samples the working set at every checkpoint found it, and a8d7146 releases
+    it. Compiling in the process costs 0.16 GB with either code: night workers load the
+    kernels from the cache.
+  - The runs. The band cases: 2026-12-14 05:37, inside the night window (R259). Raw B0039
+    under the six with a8d7146, four workers: started 05:52 through the queue
+    (`benchmarks/output/feasible_side_edge_probe/morning15.log`; R260: the shortest item
+    of the acceptance night, taken as the user's "short run"); it passes when the field is
+    the stored field of the cohort run bit for bit. Raw B0039 under `'all'`: the night of
+    2026-12-14, 22:00 (`night15_queue.txt`, `night15.log`; the launcher lives in the
+    session that started it, so that session must stay open); it passes when the four
+    tests' counts are 0 and the field is the acceptance night's field bit for bit. No run
+    of the code before the build is queued beside it (R261): the whole-brain time is then
+    set beside the timing night's 6,919 s and called rough. The results are added to this
+    bullet when they exist.
+  - Not built, and the user's to decide: releasing a step's arrays at its end (the final
+    reviewer's idea: about 1 GB less a worker during the next matrix build on hard steps,
+    the same bits; it bears on how many workers fit), changes (3) and (4) of the survey,
+    whether these commits are pushed (pull request 134 holds the code before them).
+- **(2026-12-13 12:55): a second look for speed under `conditions='all'` that
   gives the same results (the user, after the publication: "Then investigate if there are
   any other ways to speed up and optimize the runtime without sacrificing fidelity").
-  NOTHING IS BUILT: this is a survey with clocks and throwaway prototypes, and what is
-  built is the user's decision.** The code under the clock is 1e01c2c. Scripts and logs:
+  NOTHING WAS BUILT IN IT: a survey with clocks and throwaway prototypes; its changes (1)
+  and (2) were built the same day (the bullet above).** The code under the clock is
+  1e01c2c. Scripts and logs:
   `../dvfopt-fsp2d/.superpowers/sdd/2026-12-11-fsp-all-speed/speed_probes_2026-12-13/`
   (the build ledger's entries of 2026-12-13 12:30, 12:40 and 12:55 have every figure).
   - Where a whole brain's time goes (the timing night's log, raw B0039, four workers,
