@@ -177,12 +177,21 @@ def test_the_band_bounds(monkeypatch):
 
 
 @compiled_only
-def test_few_y_layers_on_four_threads():
+def test_few_y_layers_on_four_threads(monkeypatch):
     phi = sb.noise((3, 4, 3, 5), 21)
     want = fl.fsp_local(phi, conditions='all', log=None, threads=1)
+    bands, real = [], fl._band_bounds
+
+    def spy(tv, kind, koff0, H, W, nth):
+        lo = real(tv, kind, koff0, H, W, nth)
+        bands.append((lo.size - 1, H))
+        return lo
+
+    monkeypatch.setattr(fl, '_band_bounds', spy)
     got = fl.fsp_local(phi, conditions='all', log=None, threads=4)
     same_bits(got, want, 'few y layers, 4 threads against 1')
     assert got.tobytes() != phi.tobytes()
+    assert bands and all(n == 4 > H for n, H in bands)  # a band without a layer, every time
 
 
 @compiled_only

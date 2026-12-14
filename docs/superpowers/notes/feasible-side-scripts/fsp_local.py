@@ -261,8 +261,9 @@ or not) and, during the solve, a packed copy of the used blocks. Sparse path: a 
 to 10 KB per simplex of the chunk (the per-simplex Hessians, their eigendecomposition and the
 COO triplets), then the assembled matrix in several copies (the sum, the slice to the free
 unknowns, the blocks of the solve). The cell element (conditions='all') keeps 27 block slots
-per free vertex of the system (about 2.2 KB a vertex with the column ids), assembled in one
-pass over the active conditions (no chunks).
+per free vertex of the system (about 2.2 KB a vertex with the column ids), assembled by bands
+of y layers, one band a numba thread, each band a pass over the active conditions (no buffer
+per condition).
 """
 
 import glob
@@ -3698,6 +3699,7 @@ def _fsp_local(
                     else:
                         v_try[ok[tlab]] = v2[ok[tlab]]
                     f_new = np.where(ok, f2, f_new)
+                rows_cut = None  # up to 128 MB on the hard steps: not kept into the next step
                 av = alpha[vlab]
                 uA = u[A] + av[:, None] * dA
             moved = av > 0
