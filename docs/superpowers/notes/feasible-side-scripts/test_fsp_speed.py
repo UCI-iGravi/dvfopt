@@ -99,7 +99,7 @@ def test_the_band_cases_give_their_baselines(name, threads):
     check(name, threads=threads)
 
 
-# The kernel tests below take the twin on one chunk as their reference; the reference to the code
+# The kernel tests below take the twin on one chunk, or one band on one thread, as their reference; the reference to the code
 # before the build is the stored baselines (the assembly and the start run in every one of them,
 # at 1 and 4 threads).
 
@@ -482,3 +482,65 @@ def test_the_region_terms_are_the_numpy_sums():  # Review Focus 4
                 same_bits(got[1], barr, f'{what}, barrier')
                 assert np.array_equal(got[2], obj), what
                 same_bits(uA, want_uA, f'{what}, uA')
+
+
+@compiled_only
+def test_the_regions_from_the_cells_are_those_from_the_conditions(monkeypatch):
+    mesh = fl.MeshCell((6, 7, 8))
+    six = fl.MeshCell((6, 7, 8), fl.CELL_SIX)
+    assert mesh.full and not six.full
+    assert (mesh.off[mesh.kind_corner] == mesh.kind_off).all()
+    n = mesh.n
+    calls = {'cells': 0, 'tv': 0}
+    real_cells, real_tv = fl._uf_cells, fl._uf_tv
+
+    def count_cells(*a):
+        calls['cells'] += 1
+        return real_cells(*a)
+
+    def count_tv(*a):
+        calls['tv'] += 1
+        return real_tv(*a)
+
+    monkeypatch.setattr(fl, '_uf_cells', count_cells)
+    monkeypatch.setattr(fl, '_uf_tv', count_tv)
+    rng = np.random.default_rng(5)
+    sets = {
+        'fifth': np.sort(rng.choice(n, n // 5, replace=False)),
+        'twelve': np.sort(rng.choice(n, 12, replace=False)),
+        'one': np.array([n // 2]),
+        'ends': np.array([0, n - 1]),
+        'all': np.arange(n),
+    }
+    for name, A in sets.items():
+        A = A.astype(np.int64)
+        tid = mesh.touching(A)
+        tv_m, _ = mesh.simplices(tid)
+        calls['cells'] = calls['tv'] = 0
+        want = fl.regions(n, A, tv_m)
+        assert calls == {'cells': 0, 'tv': 1}, name
+        calls['cells'] = calls['tv'] = 0
+        got = fl.regions(n, A, tv_m, (mesh, tid))
+        assert calls == {'cells': 1, 'tv': 0}, name
+        assert got[0] == want[0], name
+        same_bits(got[1], want[1], f'{name}, vertex labels')
+        same_bits(got[2], want[2], f'{name}, simplex labels')
+        if name == 'twelve':
+            assert got[0] > 1
+        if name == 'all':
+            assert got[0] == 1
+    H, W = 7, 8
+    A = np.array(sorted([2 * H * W + 3 * W + 4 + 1, 2 * H * W + (3 + 1) * W + 4]), dtype=np.int64)
+    for m, regions_expected in ((six, 2), (mesh, 1)):
+        tid = m.touching(A)
+        tv_m, _ = m.simplices(tid)
+        calls['cells'] = calls['tv'] = 0
+        want = fl.regions(n, A, tv_m)
+        got = fl.regions(n, A, tv_m, (m, tid))
+        assert want[0] == got[0] == regions_expected
+        same_bits(got[1], want[1], 'corners 1 and 2, vertex labels')
+        same_bits(got[2], want[2], 'corners 1 and 2, simplex labels')
+        assert calls['cells'] == (1 if m.full else 0)
+    calls['cells'] = calls['tv'] = 0
+    fl.fsp_local(sb.noise((3, 6, 7, 8), 3), conditions='all', mus=(0.05,), max_newton=2, log=None)
+    assert calls['cells'] >= 1 and calls['tv'] == 0

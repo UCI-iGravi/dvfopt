@@ -1447,6 +1447,27 @@ if njit:
                 tv[i, j] = v0 + kind_off[q, j]
 
     @njit(cache=True)
+    def _uf_number(parent, vlab, tlab):
+        """The end of _uf_tv and _uf_cells: number the components of `parent` by their lowest
+        vertex into vlab, and turn the root ids in tlab into labels. Returns the count."""
+        nA = parent.size
+        num = np.full(nA, -1, dtype=np.int32)
+        count = 0
+        for v in range(nA):
+            a = v
+            while parent[a] != a:
+                parent[a] = parent[parent[a]]
+                a = parent[a]
+            if num[a] < 0:
+                num[a] = count
+                count += 1
+            vlab[v] = num[a]
+        for i in range(tlab.size):
+            r = tlab[i]
+            tlab[i] = vlab[r] if r >= 0 else vlab[nA - 1]
+        return count
+
+    @njit(cache=True)
     def _uf_tv(tv, la, nA, vlab, tlab):
         """_uf_labels read straight from the vertex table: la[v] is the local id of a moving
         vertex (-1: it does not move). The same unions in the same order, so the same labels;
@@ -1477,21 +1498,58 @@ if njit:
                     b = parent[b]
                 if a != b:
                     parent[max(a, b)] = min(a, b)
-        num = np.full(nA, -1, dtype=np.int32)
-        count = 0
-        for v in range(nA):
-            a = v
-            while parent[a] != a:
-                parent[a] = parent[parent[a]]
-                a = parent[a]
-            if num[a] < 0:
-                num[a] = count
-                count += 1
-            vlab[v] = num[a]
-        for i in range(tv.shape[0]):
-            r = tlab[i]
-            tlab[i] = vlab[r] if r >= 0 else vlab[nA - 1]
-        return count
+        return _uf_number(parent, vlab, tlab)
+
+    @njit(cache=True)
+    def _uf_cells(cells, H, W, off, kc, la, nA, vlab, tlab):
+        """_uf_tv on every condition of the cells `cells` (ascending ids), read from the cells:
+        tlab holds nq labels a cell, in the order of the kinds; kc[q, j] is the corner in slot
+        j of kind q. For a table with a kind that uses all 8 corners (MeshCell.full) the
+        labels are those of _uf_tv: the union attaches the larger root to the smaller, so a
+        component's root is its lowest vertex and the labels depend on the partition alone;
+        that kind joins all moving corners of its cell, which is the union made here, and no
+        kind joins more."""
+        nq = kc.shape[0]
+        hw1, w1, hw = (H - 1) * (W - 1), W - 1, H * W
+        parent = np.arange(nA)
+        l8 = np.empty(8, dtype=np.int64)
+        for ic in range(cells.size):
+            cell = cells[ic]
+            cz = cell // hw1
+            rem = cell - cz * hw1
+            cy = rem // w1
+            v0 = cz * hw + cy * W + (rem - cy * w1)
+            rc = -1
+            for c in range(8):
+                t = la[v0 + off[c]]
+                l8[c] = t
+                if t > rc:
+                    rc = t
+            base = ic * nq
+            for q in range(nq):
+                r = -1
+                for j in range(8):
+                    t = l8[kc[q, j]]
+                    if t > r:
+                        r = t
+                tlab[base + q] = r
+            if rc < 0:
+                continue
+            for c in range(8):
+                t = l8[c]
+                if t < 0 or t == rc:
+                    continue
+                a = t
+                while parent[a] != a:
+                    parent[a] = parent[parent[a]]
+                    a = parent[a]
+                b = rc
+                while parent[b] != b:
+                    parent[b] = parent[parent[b]]
+                    b = parent[b]
+                if a != b:
+                    parent[max(a, b)] = min(a, b)
+        return _uf_number(parent, vlab, tlab)
 
     @njit(cache=True)
     def _add_mode(lam, dm, tq, cn, nc, P, gv):
@@ -2321,6 +2379,8 @@ class MeshCell:
             used = {c for _w, trio in mem for g in trio for c in self.table[1][g]}
             slotmap[q] = [c if c in used else min(used) for c in range(8)]
         self.kind_off = self.off[slotmap]  # (nq, 8)
+        self.kind_corner = np.ascontiguousarray(slotmap)  # corner held in slot j of kind q
+        self.full = bool((slotmap == np.arange(8)).all(1).any())  # a kind uses all 8 corners
         self.koff0 = np.ascontiguousarray(self.kind_off[:, 0])
         d = (self.off[None, :] - self.off[:, None]).ravel()  # id of corner j less corner i
         self.slot_off = np.unique(d)
@@ -2823,9 +2883,12 @@ def solve_blocks(H, rhs, small, cg_max, rtol, stat, k=3):
     return x, int(is_small.sum()) // k, int((~is_small).sum()) // k
 
 
-def regions(n, A, tv_m):
+def regions(n, A, tv_m, whole=None):
     """Connected components of the moving vertices A (sorted vertex ids) through the simplices
-    tv_m ((m, nv) vertex ids).
+    tv_m ((m, nv) vertex ids). `whole` = (mesh, tid), given by a caller that promises tv_m is
+    every condition of whole cells, in the order of mesh.touching (tid are their ids): on the
+    compiled path with a mesh whose table has a kind using all 8 corners the labels are then
+    read from the cells (_uf_cells), the same labels as from the conditions.
     Returns (ncomp, vlab, tlab): the number of components, the label of each vertex of A, and
     the label of each simplex. Each simplex links its moving vertices to the largest of them
     (nv - 1 links instead of all pairs); SciPy numbers components in the order of their lowest
@@ -2839,6 +2902,14 @@ def regions(n, A, tv_m):
     if COMPILED and tv_m.shape[1] == 8:  # the cell element: no table of local ids
         vlab = np.empty(A.size, dtype=np.int32)
         tlab = np.empty(tv_m.shape[0], dtype=np.int32)
+        if whole is not None and whole[0].full:
+            mesh, tid = whole
+            cells = np.ascontiguousarray(tid[:: mesh.nq] // mesh.nq)
+            ncomp = _uf_cells(
+                cells, mesh.shape[1], mesh.shape[2], mesh.off, mesh.kind_corner, la, A.size,
+                vlab, tlab,
+            )  # fmt: skip
+            return ncomp, vlab, tlab
         return _uf_tv(tv_m, la, A.size, vlab, tlab), vlab, tlab
     tl = la[tv_m]  # (m, nv) local ids, -1 = a vertex that does not move
     rep = tl.max(1)
@@ -3429,7 +3500,7 @@ def _fsp_local(
             # regions: connected components of the moving vertices through shared tets
             tid = mesh.touching(A)
             tv_m, kind_m = mesh.simplices(tid)
-            ncomp, vlab, tlab = regions(n, A, tv_m)
+            ncomp, vlab, tlab = regions(n, A, tv_m, (mesh, tid) if cells else None)
             s_old = vol[tid] - TAU
             slope = np.bincount(vlab, weights=(gA * dA).sum(1), minlength=ncomp)  # per-region g.d
             f_old = np.bincount(vlab, weights=0.5 * (rA**2).sum(1), minlength=ncomp) + barsum(
