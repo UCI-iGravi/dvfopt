@@ -413,6 +413,32 @@ if njit:
                     obj[r] = True
 
     @njit(cache=True)
+    def _ctouch(verts, D, H, W, flag):
+        """flag[c] = True for every cell c that has a corner in verts (int64 vertex ids): a
+        vertex (z, y, x) touches the cells (z - dz, y - dy, x - dx), dz, dy, dx in {0, 1}, that
+        lie inside the grid of cells; cell id as in MeshCell.touching."""
+        hw = H * W
+        for i in range(verts.size):
+            v = verts[i]
+            z = v // hw
+            rem = v - z * hw
+            y = rem // W
+            x = rem - y * W
+            for k in range(8):
+                cz = z - ((k >> 2) & 1)
+                cy = y - ((k >> 1) & 1)
+                cx = x - (k & 1)
+                if cz >= 0 and cz < D - 1 and cy >= 0 and cy < H - 1 and cx >= 0 and cx < W - 1:
+                    flag[(cz * (H - 1) + cy) * (W - 1) + cx] = True
+
+    @njit(cache=True)
+    def _take_sel(dst, src, ok, tlab):
+        """dst[j] = src[j] for every j with ok[tlab[j]] (dst[ok[tlab]] = src[ok[tlab]])."""
+        for j in range(tlab.size):
+            if ok[tlab[j]]:
+                dst[j] = src[j]
+
+    @njit(cache=True)
     def _tet_vol(U, a, b, c, d, k, edge0, sign):
         """The volume of the tetrahedron of kind k on the vertices a, b, c, d under the
         displacement U: Mesh3.vols, operation for operation (the dot product as in _dot3)."""
@@ -2409,17 +2435,20 @@ class MeshCell:
     def touching(self, verts):
         """Sorted ids of all simplices of the cells that have a corner in `verts`."""
         D, H, W = self.shape
-        z, rem = np.divmod(np.asarray(verts, dtype=np.int64), H * W)
-        y, x = np.divmod(rem, W)
-        cells = []
-        for i in range(8):
-            cz, cy, cx = z - ((i >> 2) & 1), y - ((i >> 1) & 1), x - (i & 1)
-            ok = (cz >= 0) & (cz < D - 1) & (cy >= 0) & (cy < H - 1) & (cx >= 0) & (cx < W - 1)
-            cells.append((cz[ok] * (H - 1) + cy[ok]) * (W - 1) + cx[ok])
         flag = self._cflag
         if flag is None:
             flag = self._cflag = np.zeros((D - 1) * (H - 1) * (W - 1), dtype=bool)
-        flag[np.concatenate(cells)] = True
+        if COMPILED:
+            _ctouch(np.ascontiguousarray(verts, dtype=np.int64), D, H, W, flag)
+        else:
+            z, rem = np.divmod(np.asarray(verts, dtype=np.int64), H * W)
+            y, x = np.divmod(rem, W)
+            cells = []
+            for i in range(8):
+                cz, cy, cx = z - ((i >> 2) & 1), y - ((i >> 1) & 1), x - (i & 1)
+                ok = (cz >= 0) & (cz < D - 1) & (cy >= 0) & (cy < H - 1) & (cx >= 0) & (cx < W - 1)
+                cells.append((cz[ok] * (H - 1) + cy[ok]) * (W - 1) + cx[ok])
+            flag[np.concatenate(cells)] = True
         cells = np.flatnonzero(flag)
         flag[cells] = False
         return (cells[:, None] * self.nq + np.arange(self.nq)[None, :]).ravel()
@@ -3501,11 +3530,29 @@ def _fsp_local(
             tid = mesh.touching(A)
             tv_m, kind_m = mesh.simplices(tid)
             ncomp, vlab, tlab = regions(n, A, tv_m, (mesh, tid) if cells else None)
-            s_old = vol[tid] - TAU
+            if fast:
+                v_old = vol[tid]
+                s_old = v_old - TAU
+            else:
+                s_old = vol[tid] - TAU
             slope = np.bincount(vlab, weights=(gA * dA).sum(1), minlength=ncomp)  # per-region g.d
-            f_old = np.bincount(vlab, weights=0.5 * (rA**2).sum(1), minlength=ncomp) + barsum(
-                s_old, s_hat, kap, tlab, ncomp
-            )
+            if fast:
+                # The merit before the step is the trial sums at length 0, compiled. The bits
+                # hold: u + 0 * d is u (the direction is finite here, the bad entries were
+                # zeroed above), so x - u_in is rA; the sign of a zero is lost only before a
+                # square, and the squares and the sums run in NumPy's order.
+                data, barr = np.zeros(ncomp), np.zeros(ncomp)
+                obj_old = np.zeros(ncomp, dtype=bool)
+                _region_terms(
+                    np.ones(ncomp, dtype=bool), A, vlab, np.zeros(ncomp), u, u_in, dA, dA, False,
+                    tlab, v_old, s_old, TAU, s_hat, kap, KEEP, data, barr, obj_old,
+                )  # fmt: skip
+                f_old = data + barr
+                del v_old, obj_old  # v_old is 128 MB on the hard steps
+            else:
+                f_old = np.bincount(vlab, weights=0.5 * (rA**2).sum(1), minlength=ncomp) + barsum(
+                    s_old, s_hat, kap, tlab, ncomp
+                )
             done = -slope <= tol * (
                 1.0 + f_old
             )  # Newton decrement small: retire the region for this level
@@ -3613,7 +3660,9 @@ def _fsp_local(
                         v2 = v_try.copy()
                     elif not j:  # one buffer a step: only its tsel rows are written and read
                         v2 = np.empty(tid.size)
-                    vols_into(mesh, ut, tv_m, kind_m, v2, rows=np.flatnonzero(tsel))
+                    if not j:  # tsel does not change in this loop: one index array a step
+                        rows_cut = np.flatnonzero(tsel)
+                    vols_into(mesh, ut, tv_m, kind_m, v2, rows=rows_cut)
                     # the cut regions only; elsewhere f2 is f_new, as the full sums gave it
                     if fast:
                         data, barr = np.zeros(ncomp), np.zeros(ncomp)
@@ -3644,7 +3693,10 @@ def _fsp_local(
                     bad |= ~(f2 <= f_new)  # higher than at the step it would replace
                     ok = cand & ~bad
                     alpha = np.where(ok, a2, alpha)
-                    v_try[ok[tlab]] = v2[ok[tlab]]
+                    if fast:
+                        _take_sel(v_try, v2, ok, tlab)
+                    else:
+                        v_try[ok[tlab]] = v2[ok[tlab]]
                     f_new = np.where(ok, f2, f_new)
                 av = alpha[vlab]
                 uA = u[A] + av[:, None] * dA

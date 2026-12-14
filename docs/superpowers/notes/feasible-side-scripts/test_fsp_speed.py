@@ -99,9 +99,9 @@ def test_the_band_cases_give_their_baselines(name, threads):
     check(name, threads=threads)
 
 
-# The kernel tests below take the twin on one chunk, or one band on one thread, as their reference; the reference to the code
-# before the build is the stored baselines (the assembly and the start run in every one of them,
-# at 1 and 4 threads).
+# The kernel tests below take the twin on one chunk, or one band on one thread, as their
+# reference; the reference to the code before the build is the stored baselines (the assembly and
+# the start run in every one of them, at 1 and 4 threads).
 
 
 def record_first_assembly(monkeypatch, case):
@@ -430,26 +430,36 @@ def test_the_compiled_unsettle_is_the_numpy_line():
         assert np.array_equal(got, want) and got.dtype == want.dtype
 
 
+def region_state(rng, ncomp, tau, s_hat):
+    """A seeded state for _region_terms: (A, vlab, tlab, u, u_in, dA, alpha, vals, s_old, part, pos,
+    edge), with the edge values of the tests placed in conditions of the regions of part."""
+    edge = [np.nan, 0.0, -0.3, tau + s_hat, np.nextafter(tau + s_hat, 0), tau, np.inf, -np.inf]
+    n, na, m = 300, 120, 400
+    A = np.sort(rng.choice(n, na, replace=False)).astype(np.int64)
+    vlab = rng.integers(0, ncomp, na).astype(np.int32)
+    tlab = rng.integers(0, ncomp, m).astype(np.int32)
+    u, u_in, dA = rng.normal(0, 1, (n, 3)), rng.normal(0, 1, (n, 3)), rng.normal(0, 1, (na, 3))
+    alpha = rng.choice([0.0, 0.125, 0.5, 1.0], ncomp)
+    vals = tau + rng.uniform(-0.1, 1.5, m) * s_hat  # most in the barrier's range
+    vals[rng.choice(m, 24, replace=False)] = rng.choice(edge, 24)
+    s_old = rng.uniform(0, 2 * s_hat, m)
+    s_old[::5] = 0.0
+    s_old[1] = np.nan
+    part = rng.permutation(ncomp) < (ncomp + 1) // 2  # a random half (ncomp 1: all)
+    pos = np.flatnonzero(part[tlab])[: len(edge)]  # every edge value, whatever the seed,
+    vals[pos] = edge  # in a condition of a region of part (so of every selection but none)
+    return A, vlab, tlab, u, u_in, dA, alpha, vals, s_old, part, pos, edge
+
+
 @compiled_only
 def test_the_region_terms_are_the_numpy_sums():  # Review Focus 4
     rng = np.random.default_rng(8)
     tau, keep, s_hat, kap = fl.TAU, fl.KEEP, 0.05, 0.05 / 0.05**2
-    edge = [np.nan, 0.0, -0.3, tau + s_hat, np.nextafter(tau + s_hat, 0), tau, np.inf, -np.inf]
-    n, na, m = 300, 120, 400
     for ncomp in (1, 3, 50):
-        A = np.sort(rng.choice(n, na, replace=False)).astype(np.int64)
-        vlab = rng.integers(0, ncomp, na).astype(np.int32)
-        tlab = rng.integers(0, ncomp, m).astype(np.int32)
-        u, u_in, dA = rng.normal(0, 1, (n, 3)), rng.normal(0, 1, (n, 3)), rng.normal(0, 1, (na, 3))
-        alpha = rng.choice([0.0, 0.125, 0.5, 1.0], ncomp)
-        vals = tau + rng.uniform(-0.1, 1.5, m) * s_hat  # most in the barrier's range
-        vals[rng.choice(m, 24, replace=False)] = rng.choice(edge, 24)
-        s_old = rng.uniform(0, 2 * s_hat, m)
-        s_old[::5] = 0.0
-        s_old[1] = np.nan
-        part = rng.permutation(ncomp) < (ncomp + 1) // 2  # a random half (ncomp 1: all)
-        pos = np.flatnonzero(part[tlab])[: len(edge)]  # every edge value, whatever the seed,
-        vals[pos] = edge  # in a condition of a region of part (so of every selection but none)
+        A, vlab, tlab, u, u_in, dA, alpha, vals, s_old, part, pos, edge = region_state(
+            rng, ncomp, tau, s_hat
+        )
+        na = A.size
         for sel in (np.ones(ncomp, bool), part, np.zeros(ncomp, bool)):
             if sel.any():  # each edge value sits in a selected condition
                 assert pos.size == len(edge) and sel[tlab[pos]].all()
@@ -540,7 +550,87 @@ def test_the_regions_from_the_cells_are_those_from_the_conditions(monkeypatch):
         assert want[0] == got[0] == regions_expected
         same_bits(got[1], want[1], 'corners 1 and 2, vertex labels')
         same_bits(got[2], want[2], 'corners 1 and 2, simplex labels')
-        assert calls['cells'] == (1 if m.full else 0)
+        assert calls == ({'cells': 1, 'tv': 1} if m.full else {'cells': 0, 'tv': 2})
     calls['cells'] = calls['tv'] = 0
     fl.fsp_local(sb.noise((3, 6, 7, 8), 3), conditions='all', mus=(0.05,), max_newton=2, log=None)
     assert calls['cells'] >= 1 and calls['tv'] == 0
+
+
+@compiled_only
+def test_the_merit_before_the_step_is_the_trial_sums_at_length_0():  # Review Focus 5
+    rng = np.random.default_rng(9)
+    tau, keep, s_hat, kap = fl.TAU, fl.KEEP, 0.05, 0.05 / 0.05**2
+    for ncomp in (1, 3, 50):
+        A, vlab, tlab, u, u_in, dA, _alpha, vals, _s_old, _part, _pos, _e = region_state(
+            rng, ncomp, tau, s_hat
+        )
+        u[rng.choice(u.shape[0], 40, replace=False), rng.integers(0, 3, 40)] = -0.0
+        u_in[rng.choice(u.shape[0], 40, replace=False), rng.integers(0, 3, 40)] = 0.0
+        u_in[rng.choice(u.shape[0], 40, replace=False), rng.integers(0, 3, 40)] = -0.0
+        dA[rng.choice(A.size, 20, replace=False), rng.integers(0, 3, 20)] = 1e6
+        dA_before = dA.copy()
+        rA = u[A] - u_in[A]
+        v_old = vals
+        s_old = v_old - tau
+        want = np.bincount(vlab, weights=0.5 * (rA**2).sum(1), minlength=ncomp) + fl.barsum(
+            s_old, s_hat, kap, tlab, ncomp
+        )
+        data, barr, obj = np.zeros(ncomp), np.zeros(ncomp), np.zeros(ncomp, dtype=bool)
+        fl._region_terms(
+            np.ones(ncomp, bool), A, vlab, np.zeros(ncomp), u, u_in, dA, dA, False, tlab, v_old,
+            s_old, tau, s_hat, kap, keep, data, barr, obj,
+        )  # fmt: skip
+        same_bits(data + barr, want, f'ncomp {ncomp}, merit before the step')
+        same_bits(dA, dA_before, f'ncomp {ncomp}, dA')
+
+
+@compiled_only
+def test_the_compiled_touching_is_the_numpy_one(monkeypatch):
+    rng = np.random.default_rng(10)
+    seen, real = [], fl._ctouch  # the compiled path marks the cells with _ctouch, the other not
+
+    def spy(*a):
+        seen.append(1)
+        return real(*a)
+
+    monkeypatch.setattr(fl, '_ctouch', spy)
+    for shape in ((2, 3, 3), (6, 7, 8)):
+        mesh = fl.MeshCell(shape)
+        D, H, W = shape
+        n = mesh.n
+        corners = [
+            z * H * W + y * W + x for z in (0, D - 1) for y in (0, H - 1) for x in (0, W - 1)
+        ]
+        sets = [np.array([c], dtype=np.int64) for c in corners]
+        sets.append(np.array([(D // 2) * H * W + (H // 2) * W + W // 2], dtype=np.int64))
+        for k in (3, 7, n // 2):
+            sets.append(np.sort(rng.choice(n, min(k, n), replace=False)).astype(np.int64))
+        sets += [np.arange(n, dtype=np.int64), np.empty(0, dtype=np.int64)]
+        for v in sets:
+            seen.clear()
+            got = mesh.touching(v)
+            assert seen == [1]
+            assert not mesh._cflag.any()
+            with monkeypatch.context() as mp:
+                mp.setattr(fl, 'COMPILED', False)
+                want = mesh.touching(v)
+            assert seen == [1]  # the NumPy path did not call it
+            assert not mesh._cflag.any()
+            assert got.dtype == want.dtype and np.array_equal(got, want), (shape, v[:5])
+
+
+@compiled_only
+def test_the_compiled_copy_is_the_masked_assignment():
+    rng = np.random.default_rng(11)
+    for ncomp in (1, 3, 50):
+        tlab = rng.integers(0, ncomp, 400).astype(np.int32)
+        for ok in (
+            np.ones(ncomp, bool),
+            rng.random(ncomp) < 0.5,
+            np.zeros(ncomp, bool),
+        ):
+            src, dst = rng.normal(0, 1, 400), rng.normal(0, 1, 400)
+            want = dst.copy()
+            want[ok[tlab]] = src[ok[tlab]]
+            fl._take_sel(dst, src, ok, tlab)
+            same_bits(dst, want, f'ncomp {ncomp}, {int(ok.sum())} regions')
