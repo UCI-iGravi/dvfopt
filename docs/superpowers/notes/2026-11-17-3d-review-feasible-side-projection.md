@@ -86,16 +86,19 @@ over-engineered; satisfies the constraints (0 folds); reasonable time; ideally c
 everything after it in this section is the dated history, and the newest dated paragraph
 is "State 2026-12-04 04:37".**
 
-- **NEWEST (2026-12-14 06:00): the first two changes of the speed survey below are BUILT,
+- **NEWEST (2026-12-14 23:50): the first two changes of the speed survey below are BUILT,
   reviewed and tested (code a8d7146 on `research/feasible-side-projection`, four local
   commits on 7515671, nothing pushed): every stored baseline comes back with the same
-  bytes, and a Newton step is 16 to 25 % shorter on a quiet machine. THE ACCEPTANCE RUN OF
-  A WHOLE BRAIN UNDER `'all'` HAS NOT RUN YET: the night of 2026-12-13 was missed (this
-  session went quiet at 18:31, before the queue was started, and woke with the user's "How
-  is it" on 2026-12-14 at 05:18). Raw B0039 under the six ran on 2026-12-14 from 05:52 to
-  06:45 (the user: "You may queue a short run after you are done") and gave the stored
-  field bit for bit; raw B0039 under `'all'` is set for the night of 2026-12-14,
-  22:00.** The go-ahead for the build: "Yes
+  bytes, and a Newton step is 16 to 25 % shorter on a quiet machine. BOTH ACCEPTANCE RUNS
+  ON WHOLE RAW B0039 PASSED on 2026-12-14: under the six (05:52 to 06:45; the user: "You
+  may queue a short run after you are done") and under `'all'` (the night, 22:04 to
+  23:35) the built code gives the stored field bit for bit, and under `'all'` the counts
+  of the four tests are 0. The whole brain under `'all'` took 1 h 21 min with three
+  workers (4,883 s), where the code before both speed builds took 2 h 50 min with three
+  workers on the acceptance night; no older code ran the same night, so read the
+  whole-brain gain as rough. (The night of 2026-12-13 was missed: this session went quiet
+  at 18:31, before the queue was started, and woke with the user's "How is it" on
+  2026-12-14 at 05:18.)** The go-ahead for the build: "Yes
   investigate", the user's answer to "Do you want me to build the first two speed changes
   (the new matrix build and the per-cell bookkeeping) into the FSP solver script on the
   research branch, as local commits with nothing pushed, and then run one acceptance night
@@ -144,7 +147,7 @@ is "State 2026-12-04 04:37".**
     untouched (2.4 s). The hard first-level step: 8.94 -> 7.54 s (the matrix build 1.8 ->
     1.2 s). A step of an ordinary slab (planes 96 to 119, whole planes): 1.46 -> 1.10 s.
     That is 16 to 25 % of a step; the survey's estimate for these two changes was 20 to
-    23 %. What a whole brain gains is for the night to show.
+    23 %. What a whole brain gains: the runs below.
   - Memory: a worker's peak is that of the code before the build (the hard last-level
     step, the kernels compiled in the process: 3.86 GB against 3.85 GB). The first cut of
     change (3) kept one index array (0.13 GB on the hard steps) alive into the next step;
@@ -163,13 +166,35 @@ is "State 2026-12-04 04:37".**
     623 and 429 s). Not a clean pair: another morning, the machine at 35 % mean CPU with
     another project's tests beside the run (the timing night's run: 37 %), and the start
     was slower this time. Under the six only the small passes of change (3) apply, so
-    read it as "no slower, perhaps a tenth faster". Raw B0039 under `'all'`: the night of
-    2026-12-14, 22:00 (`night15_queue.txt`, `night15.log`; the launcher lives in the
-    session that started it, so that session must stay open); it passes when the four
-    tests' counts are 0 and the field is the acceptance night's field bit for bit. No run
-    of the code before the build is queued beside it (R261): the whole-brain time is then
-    set beside the timing night's 6,919 s and called rough. The results are added to this
-    bullet when they exist.
+    read it as "no slower, perhaps a tenth faster". Raw B0039 under `'all'` with a8d7146:
+    the night of 2026-12-14 through the queue (`night15_queue.txt`, `night15.log`),
+    started 22:04 after a look that found the machine at 9 % CPU at most; the item chose
+    THREE workers (28.9 GB free; four need about 32 GB). RESULT (23:35): exit 0; every
+    count of the record is 0 (the six, the ten of Liu et al., the usual check, the
+    whole-cell test; smallest Jacobian +0.0607 by central differences, +0.0606 by the six,
+    the corners, the central pair and the Bernstein coefficients); the field is the
+    acceptance night's field
+    `benchmarks/output/feasible_side_all_tests_night/vol_b0039_all/vol_b0039_all.npy` BIT
+    FOR BIT (the item's comparison; the two files also have the same SHA-256,
+    b888c390...); the same Newton steps, multigrid cycles and trials at every level as the
+    stored runs (2,302, 27,564 and 15,712 at the end). No refused allocation, no pool
+    rebuilt; the python processes held 17.9 GB at most and 10.2 GB stayed free at the
+    least (folder `benchmarks/output/feasible_side_all_speed2_night/vol_b0039_all_a8d7146/`,
+    file `ok`). Its time: 4,883 s whole (the start 169 s; the four levels 1,949, 907, 956
+    and 902 s). Beside it, from other nights: the code before both speed builds with
+    three workers, 10,199 s (the acceptance night, 89a178e: 618 s; 3,793, 1,855, 2,011 and
+    1,922 s); the code before this build with FOUR workers, 6,919 s (the timing night,
+    1e01c2c: 164 s; 1,985, 1,133, 2,240 and 1,397 s; another program ran beside it that
+    night). So with one worker fewer the built code was 29 % shorter than the code before
+    it, and against the first acceptance night, three workers each, 2.1 times as fast.
+    Neither is a clean pair (different nights, and in the first a different worker
+    count); the clean figure of this build stays the 16 to 25 % of a step above. The
+    machine in the run: total CPU 53 % in the median and 68 % at most (30 s samples; 47 %
+    mean and 75 % at most in the queue's 10 s samples); one look at the processes at
+    22:16 found ours at 34 % of the machine, the measuring service at 8 %, the system
+    process and the backup client near 1 % each, nothing else above 20 % of a core. No
+    run of the code before the build was queued beside it (R261); a clean whole-brain
+    pair needs both codes in one night with the same worker count.
   - Not built, and the user's to decide: releasing a step's arrays at its end (the final
     reviewer's idea: about 1 GB less a worker during the next matrix build on hard steps,
     the same bits; it bears on how many workers fit), changes (3) and (4) of the survey,
