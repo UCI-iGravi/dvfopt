@@ -82,11 +82,38 @@ over-engineered; satisfies the constraints (0 folds); reasonable time; ideally c
   floor's removal as a reviewed change that also makes the command line refuse option
   names it does not know): "sure". Task 37.
 
-**WHERE THINGS STAND NOW (2026-12-14; first written 2026-12-04). Read this block;
+**WHERE THINGS STAND NOW (2026-12-18; first written 2026-12-04). Read this block;
 everything after it in this section is the dated history, and the newest dated paragraph
 is "State 2026-12-04 04:37".**
 
-- **NEWEST (2026-12-14 23:50): the first two changes of the speed survey below are BUILT,
+- **NEWEST (2026-12-18): the second speed build is PUSHED, and the pull request was
+  REVIEWED before merging: one fix, in a counting script.** The user: "Yes" (to pushing the
+  12 local commits of the bullet below), then "Review and merge". Pushed 08:01 (pull
+  request 134 on UCI-iGravi/dvfopt, 13 commits at 8f0942c; its seven checks passed; my own
+  gates on that commit the same morning: 44 small cases and unit tests, 36 crop cases, the
+  90 cell tests, the 190 older tests). The review read the whole pull request (73 files,
+  all under `docs/superpowers/`) and reported ten findings; each was checked against the
+  code.
+  - Fixed, with a test: `other_measures.py` counted the cells of the six tetrahedra "below
+    0.01" on the determinant scale (identity 1), while the certificate's 0.01 is a
+    tetrahedron volume (identity 1/6, so 0.06 as a determinant). The count was too small
+    for a field that misses the certificate only by its margin: a field squeezed to 3 % of
+    its width has every cell below the certificate's threshold, and the old count said 0.
+    It now counts volumes below 0.01 and agrees with the package's own kernel on a rough
+    field (243 cells where the old count said 233). No figure of this note and no pass rule
+    used that count: the pass rule (`TESTS_ZERO`) counts cells at or below zero, the cells
+    "below 0.01" of this note are the solver's own census, and every stored FSP output has
+    its smallest determinant at 0.0606, above 0.06, so its count is 0 on either scale.
+    Gates with the fix: the 91 cell tests, the 44, the 36 and the 190 as before.
+  - Left as they are (the reason for each is in the pull request's description): a resume
+    after a run that ended inside its very first report starts again (it costs the first
+    level's time, never a wrong result); `fsp_slabs` leaves the thread variables set in the
+    calling process; a run without `slab=` replaces an earlier record of the same tag; an
+    option without `=` ends in a Python error; and two points in the frozen scripts of the
+    trial of 2026-12-10. Three findings were not defects (`MeshCell` takes `refine` and
+    `hold` from `Mesh3`; the curvature is only taken at accepted iterates, where no
+    tetrahedron is crushed; the one caller of `curvature` has simplices).
+- **2026-12-14 23:50: the first two changes of the speed survey below are BUILT,
   reviewed and tested (code a8d7146 on `research/feasible-side-projection`, four local
   commits on 7515671, nothing pushed): every stored baseline comes back with the same
   bytes, and a Newton step is 16 to 25 % shorter on a quiet machine. BOTH ACCEPTANCE RUNS
