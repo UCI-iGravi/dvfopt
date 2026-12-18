@@ -1,0 +1,9 @@
+9 points an axis (729 a cell)
+arm   6: 14 outputs, 129,501 cells | smallest sampled Jacobian -40.3210 | cells with a sample <= 0: 5,732 | whole-cell test folded: 5,736
+arm  14: 14 outputs, 129,501 cells | smallest sampled Jacobian -4.8994 | cells with a sample <= 0: 958 | whole-cell test folded: 963
+arm  16: 14 outputs, 129,501 cells | smallest sampled Jacobian -4.2813 | cells with a sample <= 0: 809 | whole-cell test folded: 814
+arm  32: 14 outputs, 129,501 cells | smallest sampled Jacobian -0.0502 | cells with a sample <= 0: 1 | whole-cell test folded: 1
+arm c27:  6 outputs, 32,165 cells | smallest sampled Jacobian +0.0606 | cells with a sample <= 0: 0 | whole-cell test folded: 0
+arm c33: 14 outputs, 129,501 cells | smallest sampled Jacobian +0.0606 | cells with a sample <= 0: 0 | whole-cell test folded: 0
+arm c35:  7 outputs, 44,332 cells | smallest sampled Jacobian +0.0606 | cells with a sample <= 0: 0 | whole-cell test folded: 0
+arm c64:  6 outputs, 32,165 cells | smallest sampled Jacobian +0.0606 | cells with a sample <= 0: 0 | whole-cell test folded: 0
