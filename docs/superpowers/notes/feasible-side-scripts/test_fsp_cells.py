@@ -46,7 +46,7 @@ def test_the_counting_scripts_return_what_they_print(tmp_path, capsys):
     f = np.random.default_rng(5).normal(0, 0.45, (3, 7, 8, 9))
     tot, mins = om.measure(f)
     assert tot == dict(
-        cd_nonpos=25, cd_lt001=27, kuhn_nonpos=231, kuhn_lt001=233,
+        cd_nonpos=25, cd_lt001=27, kuhn_nonpos=231, kuhn_lt001=243,
         corner_cells=264, corner_dets=522, central_cells=47, ten_cells=267,
     )  # fmt: skip
     assert mins == pytest.approx(
@@ -61,7 +61,8 @@ def test_the_counting_scripts_return_what_they_print(tmp_path, capsys):
     out = capsys.readouterr().out
     for line in (
         '  central-difference Jacobian: 25 voxels <= 0, 27 below 0.01, min -3.2056 (of 504 voxels)',
-        '  Kuhn 6 tets (the certificate): 231 cells <= 0, 233 below 0.01, min -4.18653 (of 336 cells)',
+        '  Kuhn 6 tets (the certificate): 231 cells <= 0, 243 with a volume below 0.01 '
+        '(a determinant below 0.06), min determinant -4.18653 (of 336 cells)',
         '  8 corner Jacobians: 264 cells with one <= 0 (78.57143 %), 522 determinants <= 0, min -5.0510',
         '  2 central tets: 47 cells with one <= 0, min -1.3972',
         '  any of the ten (corners + central): 267 cells (79.46429 %)',
@@ -72,6 +73,25 @@ def test_the_counting_scripts_return_what_they_print(tmp_path, capsys):
         assert line in out, line
     om.selfcheck()
     wc.selfcheck()
+
+
+def test_the_six_below_the_threshold_are_counted_on_the_scale_of_the_certificate():
+    """The certificate's 0.01 bounds a tetrahedron VOLUME (identity 1/6). other_measures holds
+    the six as determinants (identity 1, 6 x the volume), so its count compares with 0.06."""
+    import other_measures as om
+
+    from dvfopt.jacobian.tetrahedron_sign import six_tet_min_volume_3d
+
+    # x -> 0.03 x: every tetrahedron has determinant 0.03 and volume 0.005, so every cell is
+    # below the certificate's 0.01 without being inverted (and 0.03 is not below 0.01)
+    f = np.zeros((3, 4, 5, 6))
+    f[2] = -0.97 * np.arange(6.0)
+    tot, mins = om.measure(f)
+    assert (tot['kuhn_nonpos'], tot['kuhn_lt001']) == (0, 3 * 4 * 5)
+    assert mins['kuhn'] == pytest.approx(0.03)
+    # on a rough field: the count of the package's own certificate kernel
+    g = np.random.default_rng(5).normal(0, 0.45, (3, 7, 8, 9))
+    assert om.measure(g)[0]['kuhn_lt001'] == int((six_tet_min_volume_3d(g) < 0.01).sum())
 
 
 @compiled_only

@@ -4,7 +4,9 @@
 # differences; a necessary condition for the trilinear cell map), and the two
 # central tetrahedra of the two 5-tet splits (with the corners: the ten
 # conditions of Liu et al., IJCV 2024, as I transcribed them, not their code).
-# All determinants are scaled so that the identity gives a positive value.
+# All determinants are scaled so that the identity gives 1. A Kuhn determinant is
+# therefore 6 x the tetrahedron volume that the certificate bounds (identity 1/6):
+# the certificate's 0.01 is 0.06 as a determinant, and its margin 0.0101 is 0.0606.
 import sys
 
 import numpy as np
@@ -108,7 +110,7 @@ def measure(f, layers=12):
         blk = np.asarray(f[:, z0 : z1 + 1], dtype=np.float64)
         k, c, nb, ce = cell_measures(blk[0], blk[1], blk[2])
         tot["kuhn_nonpos"] += int((k <= 0).sum())
-        tot["kuhn_lt001"] += int((k < 0.01).sum())
+        tot["kuhn_lt001"] += int((k / 6.0 < 0.01).sum())  # a volume, as the certificate
         tot["corner_cells"] += int((c <= 0).sum())
         tot["corner_dets"] += int(nb.sum(dtype=np.int64))
         tot["central_cells"] += int((ce <= 0).sum())
@@ -139,7 +141,8 @@ def run(path, layers=12):
     )
     print(
         f"  Kuhn 6 tets (the certificate): {tot['kuhn_nonpos']:d} cells <= 0, "
-        f"{tot['kuhn_lt001']:d} below 0.01, min {mins['kuhn']:+.5f} (of {cells:d} cells)"
+        f"{tot['kuhn_lt001']:d} with a volume below 0.01 (a determinant below 0.06), "
+        f"min determinant {mins['kuhn']:+.5f} (of {cells:d} cells)"
     )
     print(
         f"  8 corner Jacobians: {tot['corner_cells']:d} cells with one <= 0 "
